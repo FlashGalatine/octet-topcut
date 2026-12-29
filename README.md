@@ -10,6 +10,9 @@ services are drop-in). Two things make it flexible:
 - **Theme-agnostic** — reskin it entirely in CSS to match your StreamKit; the JS
   only sets text and classes. See [docs/THEMING.md](docs/THEMING.md).
 
+Before setting up a live event, review the [known issues and remediation plan](docs/REMEDIATION-PLAN.md)
+for bracket coverage, chat permissions and the off-air installation checklist.
+
 ![bracket](docs/octet-bracket.png)
 
 <sub>Grid (round-robin) and list formats: [docs/octet-grid.png](docs/octet-grid.png) · [docs/octet-list.png](docs/octet-list.png)</sub>
