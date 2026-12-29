@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.20] — 2026-12-29
+
+### Sprint 5 · Delivery and replay
+
+- Confirm a result only when the matching broadcast returns. Keep the latest pending picture through a disconnect, even after an event ends. Bound retries and report an unconfirmed result in the dock.
+- Clear stale replay on a selection change, order updates on both pages and refresh a stopped event once when its presentation changes. Include visible metadata in change detection.
+- Copy `octet-sidecar.mjs`, the new `octet-delivery.mjs`, `platforms/`, `octet-shared/` and `overlay/` together. Restart the helper and reload both pages.
+
 ## [1.0.18] — 2026-12-29
 
 ### Sprint 4 · Poll scheduling
