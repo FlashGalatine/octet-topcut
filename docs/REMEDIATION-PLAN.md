@@ -57,6 +57,8 @@ Use one **blocking** action queue per installation for `Octet Command` and `Octe
 
 ## Sprint plan
 
+**Sprint 3 update.** The sidecar now enforces opt-in local fixtures, validates commands and stops on a cleared selection. The action-level chat filter and permission checks still belong to Sprint 9.
+
 **Sprint 2 update.** The dock builds text nodes and the bracket retains four losers rounds. Short tags now take priority over sponsor text. Verify the stock and optional themed presentations in OBS before first use.
 
 **Sprint 1 update.** The test harness now confirms child readiness, waits for fresh status, exercises the local provider and compiles the action sources on Windows. Screenshot previews go to temporary storage. Real provider recordings remain pending.

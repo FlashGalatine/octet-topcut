@@ -72,7 +72,7 @@ Relayed by `Octet Command`. The control page/Stream Deck send
 
 | command | value | effect |
 |---|---|---|
-| `setUrl` | tournament/event URL (or `stub:<path>` for tests) | set the source; re-polls if running |
+| `setUrl` | tournament/event URL (test fixtures require `OCTET_ALLOW_STUB=1` and a local, in-repository JSON file) | select the source, or clear it to stop polling |
 | `start` / `stop` | — | start/stop polling (persisted as `autoStart`) |
 | `pollNow` | — | fetch once now |
 | `setInterval` | ms (floored 15 000) | poll cadence |
@@ -82,9 +82,11 @@ Relayed by `Octet Command`. The control page/Stream Deck send
 | `setAutoSchedule` | `on`/`off` (default on) | auto start/stop: a poll that returns `completed` pushes the final payload then **stops polling**; one that returns `upcoming` **sleeps until the event's start time** (re-checking every 5 min without one, and at most every 6 h for far-off dates) and resumes normal polling when the event goes live. `start`/`pollNow` always force a fresh poll regardless. |
 | `status` | — | request an `octet:status` snapshot |
 
-**Chat trigger gotcha:** an SB chat Command trigger injects its own
-`command`/`commandId` args, shadowing the relayed command. `octet-command.cs`
-detects `commandId` and re-parses `rawInput`, so `!octet setFormat list` works.
+The sidecar normalizes command names without changing values. Invalid values
+and unknown commands produce a diagnostic while retaining the last settings.
+The command action distinguishes chat triggers by their `commandId`.
+Keep chat unbound until the action filter and broadcaster/moderator restrictions
+are in place.
 
 ## `octet:status` — sidecar → control (ephemeral)
 

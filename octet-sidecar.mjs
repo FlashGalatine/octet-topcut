@@ -26,9 +26,7 @@
 // Config lives in ./config.json (gitignored; seeded from config.example.json on
 // first run). The start.gg key may also come from env STARTGG_API_KEY.
 //
-// Test hook: a tournament URL of the form "stub:<path-to-json>" loads a
-// normalized provider result from that file instead of the network — used by
-// verify.mjs and handy for offline overlay styling.
+// Test-only fixtures require OCTET_ALLOW_STUB=1 and local JSON inside the repo.
 //
 // Run:  start-octet.bat  ·  npm run sidecar
 // Env:  SB_WS_URL (default ws://127.0.0.1:8080/) · OCTET_GUARD_PORT (7498)
@@ -36,7 +34,8 @@
 
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, relative, isAbsolute, sep } from 'node:path';
+import { lstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { detectPlatform } from './platforms/index.js';
@@ -218,6 +217,7 @@ async function pollOnce() {
   pollInFlight = true;
   try {
     const result = await fetchCurrent();
+    if (!config.tournamentUrl) return;
     consecutiveErrors = 0;
     lastError = '';
     lastPollAt = new Date().toISOString();
@@ -232,28 +232,66 @@ async function pollOnce() {
       log(`pushed update (${payload.format}, ${payload.sets.length} sets, ${payload.standings.length} standings)`);
     }
   } catch (err) {
+    if (!config.tournamentUrl) return;
     consecutiveErrors++;
     lastError = err?.message || String(err);
     lastPollAt = new Date().toISOString();
     log(`poll failed (${consecutiveErrors}x): ${lastError}`);
   } finally {
     pollInFlight = false;
-    const delay = nextDelayAuto(); // may auto-stop; must run before pushStatus
+    const delay = polling ? nextDelayAuto() : 0; // may auto-stop; must run before pushStatus
     pushStatus();
     schedulePoll(delay);
   }
 }
 
+// Fixtures are explicitly enabled per test process. Check both the lexical
+// and physical path before a read, including each junction on Windows.
+function fixtureFile(url) {
+  if (process.env.OCTET_ALLOW_STUB !== '1') throw new Error('Local fixtures are disabled');
+  const file = url.slice(5);
+  const invalid = new Error('Choose a local JSON fixture in the Octet folder');
+  if (!file || /^[\\/]{2}/.test(file) || !/\.json$/i.test(file)) throw invalid;
+  function inside(base, target) {
+    const rel = relative(base, target);
+    if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) throw invalid;
+    return rel;
+  }
+  try {
+    const rel = inside(__dirname, resolve(__dirname, file));
+    let path = __dirname;
+    for (const part of rel.split(sep)) {
+      path = resolve(path, part);
+      if (lstatSync(path).isSymbolicLink()) throw invalid;
+    }
+    const real = realpathSync(path);
+    inside(realpathSync(__dirname), real);
+    if (!lstatSync(real).isFile()) throw invalid;
+    return real;
+  } catch { throw invalid; }
+}
+
+function validateUrl(url) {
+  if (!url) return;
+  if (url.startsWith('stub:')) {
+    fixtureFile(url);
+  } else {
+    const source = detectPlatform(url);
+    if (!source || !source.parseId(url)) throw new Error('Enter a supported tournament URL');
+  }
+}
+
 async function fetchCurrent() {
   const url = config.tournamentUrl;
-  // Test hook / offline styling: stub:<path> loads a normalized result file.
+  if (!url) throw new Error('No tournament URL set');
   if (url.startsWith('stub:')) {
     platformName = 'stub';
-    const raw = await readFile(resolve(__dirname, url.slice(5)), 'utf-8');
-    return JSON.parse(raw);
+    const path = fixtureFile(url);
+    try { return JSON.parse(await readFile(path, 'utf-8')); }
+    catch { throw new Error('Could not load a valid JSON fixture'); }
   }
   const platform = detectPlatform(url);
-  if (!platform) throw new Error(`Unrecognized tournament URL: ${url}`);
+  if (!platform) throw new Error('Unsupported tournament URL');
   platformName = platform.name;
   const id = platform.parseId(url);
   if (!id) throw new Error(`${platform.displayName}: could not parse a tournament id from that URL`);
@@ -416,12 +454,35 @@ function pushStatus() {
 
 // ── Command dispatch (inbound half of the bus) ────────────────────────────────
 
-function dispatch(command, value) {
-  if (command === '__status') return; // our own status relay echoing back
-  log(`command: ${command}${value ? ' ' + value.slice(0, 120) : ''}`);
+const commands = new Map(['start', 'stop', 'status', 'pollNow', 'setUrl', 'setInterval',
+  'setFormat', 'setPhase', 'setFlags', 'setAutoSchedule'].map(name => [name.toLowerCase(), name]));
+
+function rejectCommand(message) {
+  lastError = message;
+  pushStatus();
+}
+
+function dispatch(name, value) {
+  const key = name.trim().toLowerCase();
+  if (key === '__status') return; // our own status relay
+  const command = commands.get(key);
+  if (!command) return rejectCommand('Unknown Octet command');
+  if ((command === 'setFlags' || command === 'setAutoSchedule') &&
+      !/^(true|false|on|off|yes|no|1|0)$/i.test(value.trim())) {
+    return rejectCommand('Choose on or off');
+  }
+  if (command === 'setInterval' && !/^\d+$/.test(value.trim())) {
+    return rejectCommand('Enter an interval in milliseconds');
+  }
+  if (command === 'setFormat' && !VALID_FORMATS.includes(value.trim().toLowerCase())) {
+    return rejectCommand('Choose auto, bracket, grid or list');
+  }
+  if (command !== 'status') log('command: ' + command);
   switch (command) {
-    case 'setUrl':
-      config.tournamentUrl = strOrNull(value);
+    case 'setUrl': {
+      const next = strOrNull(value);
+      try { validateUrl(next); } catch (err) { return rejectCommand(err.message); }
+      config.tournamentUrl = next;
       lastHash = null;
       platformName = config.tournamentUrl ? (detectPlatform(config.tournamentUrl)?.name
         ?? (config.tournamentUrl.startsWith('stub:') ? 'stub' : null)) : null;
@@ -429,10 +490,15 @@ function dispatch(command, value) {
       eventState = null; // new tournament — forget the old one's state/schedule
       eventStartAt = null;
       autoStopped = null;
+      if (!next) {
+        lastPayload = null;
+        return stopPolling();
+      }
       persist();
-      if (polling && config.tournamentUrl) schedulePoll(0);
+      if (polling) schedulePoll(0);
       pushStatus();
       return;
+    }
     case 'start': startPolling(); return;
     case 'stop': stopPolling(); return;
     case 'pollNow':
@@ -477,8 +543,6 @@ function dispatch(command, value) {
       pushStatus();
       return;
     case 'status': pushStatus(); return;
-    default:
-      log(`unknown command "${command}" — ignored`);
   }
 }
 

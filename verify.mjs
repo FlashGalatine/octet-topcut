@@ -10,9 +10,8 @@
 //           [7] auto-scheduling (stop on completed / wait for start)
 
 import { startMock, startSidecar, stopChild, assertAlive, waitFor, isStatus, statusOf, client as openClient } from './tools/test-kit.mjs';
-import { readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { get as httpGet, request as httpRequest } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import WebSocket from 'ws';
@@ -60,10 +59,11 @@ function httpPost(port, path, payload) {
 
 async function main() {
   let mock = null, sidecar = null, client = null;
-  const tmpConfig = join(tmpdir(), `octet-verify-config-${process.pid}.json`);
-  const doneFix = join(tmpdir(), `octet-verify-done-${process.pid}.json`);
-  const upFix = join(tmpdir(), `octet-verify-up-${process.pid}.json`);
-  const soonFix = join(tmpdir(), `octet-verify-soon-${process.pid}.json`);
+  const scratch = await mkdtemp(join(ROOT, '.octet-test-'));
+  const tmpConfig = join(scratch, 'config.json');
+  const doneFix = join(scratch, 'done.json');
+  const upFix = join(scratch, 'up.json');
+  const soonFix = join(scratch, 'soon.json');
 
   try {
     // ── [1] Normalizers ────────────────────────────────────────────────────
@@ -302,10 +302,7 @@ async function main() {
     try { client && client.close(); } catch {}
     await stopChild(sidecar);
     await stopChild(mock);
-    try { await rm(tmpConfig, { force: true }); } catch {}
-    try { await rm(doneFix, { force: true }); } catch {}
-    try { await rm(upFix, { force: true }); } catch {}
-    try { await rm(soonFix, { force: true }); } catch {}
+    await rm(scratch, { recursive: true, force: true });
   }
 
   console.log(`\n${fail === 0 ? 'ALL GREEN' : 'FAILURES'} — ${pass} passed, ${fail} failed`);
