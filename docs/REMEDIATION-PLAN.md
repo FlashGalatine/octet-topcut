@@ -1,10 +1,10 @@
 # Octet remediation plan
 
-Reviewed **29 December 2026** against [main at f26c484](https://github.com/FlashGalatine/octet-topcut/commit/f26c4841b7d014d6212ea437fe7910655272c6a2), package 1.0.6. This is the implementation plan for the next round of work. No fixes, installation or release accompany this review.
+Reviewed **29 December 2026** against [main at f26c484](https://github.com/FlashGalatine/octet-topcut/commit/f26c4841b7d014d6212ea437fe7910655272c6a2), package 1.0.6. The inventory and measurements below describe the original audit baseline.
 
-**Start with Sprint 0.** Update the locked WebSocket dependency and document a safe first installation. Use isolated tests while building the fixes. Neither Streamer.bot profile has Octet installed. Move the November plan’s live setup exercise to a controlled off-air rehearsal after the command, data and profile safeguards are ready. Keep chat disconnected until its permissions and command handling pass.
+**Sprint 0.** The lock now selects `ws` 8.23.4. [Setup](../README.md#streamerbot-setup) covers the blocking queue, installation paths and chat restrictions. Both npm audits found zero issues after a clean install. The real queue checks and chat filter remain in Sprint 9. Use isolated tests while building the fixes. Neither Streamer.bot profile has Octet installed. Move the November plan’s live setup exercise to a controlled off-air rehearsal after the command, data and profile safeguards are ready. Keep chat disconnected until its permissions and command handling pass.
 
-The 18 November 2026 plan reviewed the same revision. Its 37 findings remain unresolved, including one deferred family decision. This review adds nine findings, OCT-76 through OCT-84. Each has one owning sprint below. Follow-up work in other sprints contributes to the same acceptance test.
+The 18 November 2026 plan reviewed the same revision. It recorded 37 unresolved findings, including one deferred family decision. This review adds nine findings, OCT-76 through OCT-84. Each has one owning sprint below. Follow-up work in other sprints contributes to the same acceptance test.
 
 | Inventory | High | Medium | Low | Informational | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |

@@ -32,46 +32,67 @@ Only runtime dependency anywhere is `ws`. Nothing from npm ships to the browser.
 
 ## Quick start (offline, no Streamer.bot)
 
-```bash
-npm install
-npm start                     # mock Streamer.bot on :7474 (HTTP) + :8080 (WS)
-```
-Open <http://127.0.0.1:7474/> and click a scene link, then **/mock/fixture** to
-paint the sample Top 8. This is the theme/dev loop — no SB, no OBS needed.
+Use a separate checkout, a terminal dedicated to the mock and unused test ports.
+Close the mock before running the verification suites. Its defaults overlap the
+live server ports. In PowerShell, run the following from the extracted folder.
 
-## Streamer.bot setup (live)
-
-Requires Node ≥ 18 and Streamer.bot ≥ 1.0.4. First, get the code onto the machine
-that runs Streamer.bot — either
-
-```
-git clone https://github.com/FlashGalatine/octet-topcut.git
+```powershell
+npm ci
+$env:SB_HTTP_PORT = '7479'
+$env:SB_WS_PORT = '8086'
+npm start
 ```
 
-or click **<> Code → Download ZIP** on the repo page and extract it.
+Open <http://127.0.0.1:7479/> and click a scene link, then **/mock/fixture**
+to display sample data. No sidecar or streaming account is needed. Close this
+terminal after the trial so its test settings do not carry over to a live run.
 
-1. **WebSocket Server** — SB → Servers/Clients → *WebSocket Server* → enable on
-   `127.0.0.1:8080`, **authentication OFF** (required).
-2. **HTTP Server** — enable on `127.0.0.1:7474` and add two **Path → Folder** maps:
-   - `octet-overlay` → `<this repo>\overlay`
-   - `octet-shared`  → `<this repo>\octet-shared`
-3. **C# actions** — create three actions with these **exact** names, each a single
-   *Core → C# → Execute C# Code* sub-action holding the matching file (Compile must
-   be green):
-   - **Octet Push** ← [`actions/octet-push.cs`](actions/octet-push.cs)
-   - **Octet Command** ← [`actions/octet-command.cs`](actions/octet-command.cs)
-   - **Octet Sidecar Start** *(optional)* ← [`actions/octet-sidecar-start.cs`](actions/octet-sidecar-start.cs)
-     (edit `BUNDLE`; add a `System.dll` reference — see the file header)
-4. **Configure + run the sidecar** — copy `config.example.json` → `config.json`,
-   set `tournamentUrl` (and an optional `startggApiKey`), then double-click
-   `start-octet.bat` (or `npm run sidecar`, or trigger *Octet Sidecar Start*).
-5. **Add the OBS source** — a **Browser Source** (1920×1080) pointing at
-   `http://127.0.0.1:7474/octet-overlay/octet.html?sbport=8080`. Add `&format=grid`
-   (or `list`) to force a format.
+## Streamer.bot setup
 
-Open the control page at
-`http://127.0.0.1:7474/octet-shared/control.html?sbport=8080` to set the URL,
-start/stop polling, switch format, and toggle flags on the fly.
+Rehearse off air before first use. Keep chat and launch triggers disabled.
+Use a trusted local machine with Node ≥ 18, npm and Streamer.bot. Download a
+release ZIP or clone this repository. In the folder containing `package-lock.json`,
+run `npm ci --omit=dev` before starting the helper, including when using the
+optional launcher. Repeat after a dependency update with the helper stopped.
+
+1. **Choose the bot.** Record the instance name, ports and the exact folder
+   each mapping serves. Back up existing settings. Use separate copies and
+   private configuration for different profiles. Stop the previous helper
+   before changing bots. This build cannot detect a change of instance on the
+   same endpoint. Use one bot at a time.
+2. **Check the servers.** Octet currently needs a loopback WebSocket endpoint
+   (default `127.0.0.1:8080`) without authentication. Keep the endpoint local.
+   If your existing server requires authentication, keep that protection in
+   place and use the offline mock until Octet supports your setup.
+3. **Map the HTTP folders.** On the local HTTP server (default
+   `127.0.0.1:7474`), map `octet-overlay` to `overlay/` and `octet-shared` to
+   `octet-shared/` in the same copy. Both pages use the shared folder.
+4. **Create one blocking action queue.** Put both actions below in that same
+   blocking queue. Overlapping runs on the Default queue can mix arguments.
+   A successful `DoAction` reply confirms queueing only. Check the actual
+   status and result on the receiving page.
+   - **Octet Push** uses [octet-push.cs](actions/octet-push.cs).
+   - **Octet Command** uses [octet-command.cs](actions/octet-command.cs)
+     for commands and status.
+   - Give each action one *Core → C# → Execute C# Code* sub-action. Paste
+     the corresponding file and compile it. Leave all chat triggers unbound.
+5. **Configure the helper.** On first install copy `config.example.json` to
+   `config.json`. Preserve an existing configuration. Keep the file private.
+   Start with a blank tournament URL and `autoStart` off. Run `npm run sidecar`
+   in a fresh terminal. For optional **Octet Sidecar Start**, use
+   [octet-sidecar-start.cs](actions/octet-sidecar-start.cs) outside the
+   blocking queue. Set `BUNDLE`, add the `System.dll` reference, compile
+   and check startup manually before considering an automatic trigger.
+6. **Check the pages.** Use the URLs below with your bot's ports. Confirm
+   that the dock receives a fresh status. Test the scene in an off-air OBS
+   Browser Source at 1920 × 1080. Check a known event and the replay after
+   refreshing the source. Verify the [off-air checklist](docs/REMEDIATION-PLAN.md#off-air-checklist-for-each-selected-profile)
+   before putting a view on air.
+
+| Page | Example URL |
+| --- | --- |
+| OBS scene | `http://127.0.0.1:7474/octet-overlay/octet.html?sbport=8080` |
+| Control dock | `http://127.0.0.1:7474/octet-shared/control.html?sbport=8080` |
 
 ![control](docs/octet-control.png)
 
@@ -100,15 +121,17 @@ On by default (the checkbox next to the polling buttons; `autoSchedule` in
 `config.json`): start polling any time — before the event begins the sidecar
 just sleeps until the start.gg start time (re-checking every 5 minutes if there
 isn't one), and once the event completes it pushes the final top cut and stops
-polling by itself. The results stay on the overlay. **Start polling** /
-**Poll now** always force a fresh poll regardless; from chat:
-`!octet setAutoSchedule off`.
+polling by itself. The results stay on the overlay.
+Manage scheduling from the control dock.
 
 ## Chat commands (optional)
 
-Attach chat Command triggers to **Octet Command** (no Set Argument needed):
-`!octet setUrl <url>`, `!octet start|stop|pollNow`, `!octet setFormat bracket|grid|list`,
-`!octet setFlags off`, `!octet setAutoSchedule off`.
+**Leave chat disabled in this build.** The command action still lacks the
+planned chat filter. A public binding can let viewers change the tournament
+or stop the graphic. When the filter is available, restrict every command
+and alias to **the broadcaster and moderators only** in Streamer.bot.
+Verify that a viewer cannot trigger either the shared or dedicated commands.
+Keep URL, phase, interval and scheduling changes in the dock.
 
 ## Ports
 
