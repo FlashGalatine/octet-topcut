@@ -122,7 +122,9 @@ On by default (the checkbox next to the polling buttons; `autoSchedule` in
 just sleeps until the start.gg start time (re-checking every 5 minutes if there
 isn't one), and once the event completes it pushes the final top cut and stops
 polling by itself. The results stay on the overlay.
-Manage scheduling from the control dock.
+Manage scheduling from the control dock. **Poll now** requests one refresh
+without changing continuous polling. After a final score correction you can
+refresh once and stay stopped. Stop cancels the current refresh and queued work.
 
 ## Chat commands (optional)
 

@@ -57,6 +57,8 @@ Use one **blocking** action queue per installation for `Octet Command` and `Octe
 
 ## Sprint plan
 
+**Sprint 4 update.** A selection change or Stop now cancels superseded work. Poll now preserves the recurring schedule. The local suite exercises both provider paths, delay, deadline, retry and event-switch cases.
+
 **Sprint 3 update.** The sidecar now enforces opt-in local fixtures, validates commands and stops on a cleared selection. The action-level chat filter and permission checks still belong to Sprint 9.
 
 **Sprint 2 update.** The dock builds text nodes and the bracket retains four losers rounds. Short tags now take priority over sponsor text. Verify the stock and optional themed presentations in OBS before first use.

@@ -1,3 +1,5 @@
+import { bounded } from './deadline.js';
+
 // start.gg provider — resolves an event, picks its final phase (the "top cut"),
 // reads that phase's bracket type to choose a display format, and fetches the
 // data that format needs:
@@ -143,7 +145,7 @@ export const startgg = {
   },
 
   async fetchTopCut(displayId, config, originalUrl) {
-    const apiKey = config?.startggApiKey ?? null;
+    const transport = { apiKey: config?.startggApiKey ?? null, signal: config?.signal };
     const phaseOverride = config?.phaseName ?? null;
     const formatPref = config?.format ?? 'auto';
 
@@ -153,11 +155,11 @@ export const startgg = {
       if (!tournamentSlug) {
         throw new Error('start.gg: paste a tournament or event URL (e.g. https://www.start.gg/tournament/<t> or .../tournament/<t>/event/<e>)');
       }
-      eventSlug = await resolveEventSlug(tournamentSlug, apiKey);
+      eventSlug = await resolveEventSlug(tournamentSlug, transport);
     }
 
     // 1) Event, phases, overall standings.
-    const data = await gql({ operationName: 'OctetEventPhases', query: EVENT_PHASES_QUERY, variables: { slug: eventSlug }, apiKey });
+    const data = await gql({ operationName: 'OctetEventPhases', query: EVENT_PHASES_QUERY, variables: { slug: eventSlug }, ...transport });
     const event = data?.event;
     if (!event) throw new Error('start.gg: event not found (private, deleted, or wrong URL path)');
 
@@ -170,9 +172,9 @@ export const startgg = {
     let sets = [];
     let groups = [];
     if (targetPhase && format === 'bracket') {
-      sets = await fetchPhaseSets(eventSlug, targetPhase.id, apiKey);
+      sets = await fetchPhaseSets(eventSlug, targetPhase.id, transport);
     } else if (targetPhase && format === 'grid') {
-      groups = await fetchPhaseGroups(targetPhase.id, apiKey);
+      groups = await fetchPhaseGroups(targetPhase.id, transport);
     }
 
     return normalizeStartggTopCut({ event, targetPhase, bracketType, format, sets, groups });
@@ -368,12 +370,12 @@ function deriveTournamentSlug(originalUrl, displayId) {
 
 // Pick the event from a tournament-level URL. One event → use it; many → prefer
 // the single SF6 event; otherwise throw, naming the events.
-async function resolveEventSlug(tournamentSlug, apiKey) {
+async function resolveEventSlug(tournamentSlug, transport) {
   const data = await gql({
     operationName: 'OctetTournamentEvents',
     query: TOURNAMENT_EVENTS_QUERY,
     variables: { slug: tournamentSlug },
-    apiKey,
+    ...transport,
   });
   const tournament = data?.tournament;
   if (!tournament) {
@@ -396,7 +398,7 @@ async function resolveEventSlug(tournamentSlug, apiKey) {
   return chosen.slug; // already "tournament/<t>/event/<e>"
 }
 
-async function fetchPhaseSets(slug, phaseId, apiKey) {
+async function fetchPhaseSets(slug, phaseId, transport) {
   const nodes = [];
   let page = 1;
   let totalPages = 1;
@@ -405,7 +407,7 @@ async function fetchPhaseSets(slug, phaseId, apiKey) {
       operationName: 'OctetPhaseSets',
       query: PHASE_SETS_QUERY,
       variables: { slug, pid: phaseId, page, perPage: SETS_PAGE_SIZE },
-      apiKey,
+      ...transport,
     });
     const conn = data?.event?.sets;
     if (!conn || !Array.isArray(conn.nodes)) break;
@@ -416,31 +418,46 @@ async function fetchPhaseSets(slug, phaseId, apiKey) {
   return nodes;
 }
 
-async function fetchPhaseGroups(phaseId, apiKey) {
+async function fetchPhaseGroups(phaseId, transport) {
   try {
     const data = await gql({
       operationName: 'OctetPhaseGroups',
       query: PHASE_GROUPS_QUERY,
       variables: { pid: phaseId },
-      apiKey,
+      ...transport,
     });
     const nodes = data?.phase?.phaseGroups?.nodes;
     return Array.isArray(nodes) ? nodes : [];
-  } catch {
-    // Grid falls back to the event's overall standings as a single pool if the
-    // phaseGroups shape isn't available (older phases, permissions).
+  } catch (error) {
+    if (transport.signal?.aborted || error.retryAt || /timed out|rate limit/i.test(error.message)) throw error;
     return [];
   }
 }
 
-async function gql({ operationName, query, variables, apiKey }) {
-  return apiKey
-    ? gqlOfficialApi({ operationName, query, variables, apiKey })
-    : gqlPublicProxy({ operationName, query, variables });
+// Apply a fresh request timeout to each page and each client-version retry.
+async function request(url, options, parent) {
+  return bounded(parent, 10000, 'start.gg request timed out', async signal => {
+    const response = await fetch(url, { ...options, signal });
+    const { status, ok, statusText } = response;
+    if (status === 429 || (status === 503 && response.headers.has('retry-after'))) {
+      const raw = response.headers.get('retry-after')?.trim() || '';
+      const retry = /^\d+$/.test(raw) ? Date.now() + Number(raw) * 1000 : Date.parse(raw);
+      const err = new Error(status === 429 ? 'start.gg rate limit exceeded' : 'start.gg temporarily unavailable');
+      if (Number.isFinite(retry) && retry > Date.now() && retry <= 8640000000000000) err.retryAt = retry;
+      response.body?.cancel().catch(() => {});
+      throw err;
+    }
+    const text = await response.text();
+    return { status, ok, statusText, text };
+  });
 }
 
-async function gqlOfficialApi({ operationName, query, variables, apiKey }) {
-  const res = await fetch(API_ENDPOINT, {
+async function gql(input) {
+  return input.apiKey ? gqlOfficialApi(input) : gqlPublicProxy(input);
+}
+
+async function gqlOfficialApi({ operationName, query, variables, apiKey, signal }) {
+  const res = await request(API_ENDPOINT, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -449,24 +466,21 @@ async function gqlOfficialApi({ operationName, query, variables, apiKey }) {
       'User-Agent': 'Octet/0.1',
     },
     body: JSON.stringify({ operationName, variables, query }),
-  });
+  }, signal);
   if (res.status === 401 || res.status === 403) {
     throw new Error('start.gg API: token rejected (check "startggApiKey" in config.json — get one at start.gg → developer settings)');
   }
-  if (res.status === 429) {
-    throw new Error('start.gg API: rate limit exceeded (default 80 requests / 60 seconds per token) — raise the poll interval');
-  }
   if (!res.ok) throw new Error(`start.gg API ${res.status}: ${res.statusText}`);
-  const obj = await res.json();
+  const obj = JSON.parse(res.text);
   if (obj.errors) throw new Error(`start.gg API GraphQL: ${obj.errors[0]?.message ?? 'unknown'}`);
   return obj.data ?? null;
 }
 
 let cachedClientVersion = DEFAULT_CLIENT_VERSION;
 
-async function gqlPublicProxy({ operationName, query, variables }) {
+async function gqlPublicProxy({ operationName, query, variables, signal }) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch(PUBLIC_ENDPOINT, {
+    const res = await request(PUBLIC_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -477,10 +491,10 @@ async function gqlPublicProxy({ operationName, query, variables }) {
         'apollo-client-id': 'smashgg-legacy',
       },
       body: JSON.stringify([{ operationName, variables, query }]),
-    });
+    }, signal);
 
     if (res.status === 400) {
-      const text = await res.text();
+      const text = res.text;
       // Self-heal when start.gg bumps the required client-version.
       try {
         const obj = JSON.parse(text);
@@ -493,7 +507,7 @@ async function gqlPublicProxy({ operationName, query, variables }) {
       throw new Error(`start.gg 400: ${text.slice(0, 240)} — the public proxy may not allow this query; set "startggApiKey" in config.json`);
     }
     if (!res.ok) throw new Error(`start.gg ${res.status}: ${res.statusText}`);
-    const arr = await res.json();
+    const arr = JSON.parse(res.text);
     const first = arr[0];
     if (first?.errors) throw new Error(`start.gg GraphQL: ${first.errors[0]?.message ?? 'unknown error'}`);
     return first?.data ?? null;
