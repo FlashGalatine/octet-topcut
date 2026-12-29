@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.10] — 2026-12-29
+
+### Sprint 0 · Installation readiness
+
+- Updated the locked `ws` dependency to 8.23.4. Stop the helper and run `npm ci --omit=dev` in the release folder before restarting it.
+- Documented the shared blocking queue for Push and Command, separate profile folders, HTTP mappings and off-air checks. Keep chat disconnected until the command filter is installed and permissions are tested.
+- Both npm audits reported zero vulnerabilities. The offline suite passed 59 checks and the browser suite passed 13. Live action and queue tests remain pending.
+
 ## [1.0.6] — 2026-07-29
 
 ### Added
