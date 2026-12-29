@@ -9,7 +9,7 @@
 //           [4] HTTP maps  [5] panel-core transport  [6] sidecar E2E
 //           [7] auto-scheduling (stop on completed / wait for start)
 
-import { startMock, startSidecar, stopChild, assertAlive, waitFor, isStatus, statusOf, client as openClient } from './tools/test-kit.mjs';
+import { GUARD_PORT, startMock, startSidecar, stopChild, assertAlive, waitFor, isStatus, statusOf, client as openClient } from './tools/test-kit.mjs';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { get as httpGet, request as httpRequest } from 'node:http';
 import { join } from 'node:path';
@@ -175,6 +175,7 @@ async function main() {
 
     // ── [6] sidecar E2E ────────────────────────────────────────────────────
     console.log('\n[6] sidecar E2E');
+    await writeFile(join(scratch, 'octet-profile.json'), JSON.stringify({ instanceName: 'Octet test', guardPort: GUARD_PORT }));
     await writeFile(tmpConfig, JSON.stringify({ tournamentUrl: null, showFlags: true, autoStart: false }), 'utf-8');
     client = await openClient();
     sidecar = startSidecar(tmpConfig, { OCTET_ALLOW_STUB: '1' });

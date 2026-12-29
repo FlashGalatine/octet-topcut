@@ -470,9 +470,9 @@ async function gqlOfficialApi({ operationName, query, variables, apiKey, signal 
   if (res.status === 401 || res.status === 403) {
     throw new Error('start.gg API: token rejected (check "startggApiKey" in config.json — get one at start.gg → developer settings)');
   }
-  if (!res.ok) throw new Error(`start.gg API ${res.status}: ${res.statusText}`);
+  if (!res.ok) throw new Error(`start.gg API ${res.status}`);
   const obj = JSON.parse(res.text);
-  if (obj.errors) throw new Error(`start.gg API GraphQL: ${obj.errors[0]?.message ?? 'unknown'}`);
+  if (obj.errors) throw new Error('start.gg API GraphQL request failed');
   return obj.data ?? null;
 }
 
@@ -504,12 +504,12 @@ async function gqlPublicProxy({ operationName, query, variables, signal }) {
           continue;
         }
       } catch { /* fall through to throw below */ }
-      throw new Error(`start.gg 400: ${text.slice(0, 240)} — the public proxy may not allow this query; set "startggApiKey" in config.json`);
+      throw new Error('start.gg 400: the public proxy may not allow this query. Check your API settings.');
     }
-    if (!res.ok) throw new Error(`start.gg ${res.status}: ${res.statusText}`);
+    if (!res.ok) throw new Error(`start.gg ${res.status}`);
     const arr = JSON.parse(res.text);
     const first = arr[0];
-    if (first?.errors) throw new Error(`start.gg GraphQL: ${first.errors[0]?.message ?? 'unknown error'}`);
+    if (first?.errors) throw new Error('start.gg GraphQL request failed');
     return first?.data ?? null;
   }
   throw new Error('start.gg: gql retries exhausted');

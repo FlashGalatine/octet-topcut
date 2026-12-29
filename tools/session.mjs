@@ -1,6 +1,6 @@
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ROOT, startMock, startSidecar, stopChild, client } from './test-kit.mjs';
+import { ROOT, GUARD_PORT, startMock, startSidecar, stopChild, client } from './test-kit.mjs';
 
 // A fresh, isolated copy of settings and one owned bot per scenario.
 export async function session(fn, { config = {}, env = {}, mockEnv = {}, api, execArgv = [] } = {}) {
@@ -8,6 +8,7 @@ export async function session(fn, { config = {}, env = {}, mockEnv = {}, api, ex
   const path = join(dir, 'config.json');
   let mock, wire, helper;
   try {
+    await writeFile(join(dir, 'octet-profile.json'), JSON.stringify({ instanceName: 'Octet test', guardPort: GUARD_PORT }));
     await writeFile(path, typeof config === 'string' ? config : JSON.stringify(config));
     mock = await startMock(mockEnv);
     wire = await client();
