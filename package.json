@@ -1,6 +1,6 @@
 {
   "name": "octet-topcut",
-  "version": "1.0.16",
+  "version": "1.0.18",
   "description": "Octet — a format-agnostic Top-8 / top-cut tournament scene for OBS, driven by Streamer.bot",
   "type": "module",
   "license": "MIT",

@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.18] — 2026-12-29
+
+### Sprint 4 · Poll scheduling
+
+- Discard obsolete results after a selection change or Stop. Coalesce pending refreshes and preserve polling intent for Poll now.
+- Limit a request including body reads to ten seconds and a full poll to 45 seconds. Respect long configured intervals and provider retry delays.
+- Replace the sidecar and the complete `platforms/` folder together and restart the helper.
+
 ## [1.0.16] — 2026-12-29
 
 ### Sprint 3 · Commands and fixture access
