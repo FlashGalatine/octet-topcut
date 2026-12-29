@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.22] — 2026-12-29
+
+### Sprint 6 · One helper per profile
+
+- **Required setup change.** Copy `octet-profile.example.json` to `octet-profile.json` beside each private configuration. Supply the exact bot name, its WebSocket port and a unique guard port. Deploy the new `octet-state.mjs` with the sidecar, delivery module and providers. Restart the helper.
+- Wait for a matching greeting and subscription on every connection. Retain undelivered results for their intended profile only.
+- Keep invalid files intact. Replace valid settings atomically, keep environment keys in memory and rotate the local log. No action or page changes required.
+
 ## [1.0.20] — 2026-12-29
 
 ### Sprint 5 · Delivery and replay
