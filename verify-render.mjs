@@ -6,6 +6,7 @@
 //   npm ci   (once)
 //   npm run verify:render
 
+import { verifyPresentation } from './tools/presentation.test.mjs';
 import { startMock, stopChild, assertAlive } from './tools/test-kit.mjs';
 import { tmpdir } from 'node:os';
 import { mkdtemp } from 'node:fs/promises';
@@ -116,6 +117,7 @@ async function main() {
     check('control: no-sidecar banner appears', await waitUntil(async () => cpage.$eval('body', (b) => b.classList.contains('no-sidecar')).catch(() => false), 12000, 300));
     await cpage.screenshot({ path: join(output, 'control-render.png') });
 
+    await verifyPresentation({ check, page, dock: cpage, push });
     await page.close(); await cpage.close();
     assertAlive();
   } catch (err) {
