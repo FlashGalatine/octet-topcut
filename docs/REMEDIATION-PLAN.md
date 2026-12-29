@@ -57,6 +57,8 @@ Use one **blocking** action queue per installation for `Octet Command` and `Octe
 
 ## Sprint plan
 
+**Sprint 1 update.** The test harness now confirms child readiness, waits for fresh status, exercises the local provider and compiles the action sources on Windows. Screenshot previews go to temporary storage. Real provider recordings remain pending.
+
 Use this order for the PR stack. The main dependencies are the test harness before runtime fixes, poll ownership before delivery and provider work, and profile isolation before a two-bot rehearsal. Track unavailable recordings and live checks separately. Record them as pending until verified or explicitly waived.
 
 | Sprints | Deliverable | Findings |

@@ -15,7 +15,7 @@
 //     (enforcing the lowercase `general` key exactly like real SB); on
 //     `DoAction "Octet Push"` WITH an octetPayload arg it persists + broadcasts
 //     (the C# action's sidecar path); WITHOUT one it replays the persisted
-//     payload to that client (the sync-on-connect path). `DoAction "Octet
+//     payload to every subscriber (the sync-on-connect path). `DoAction "Octet
 //     Command"` re-broadcasts { type:'octet:command', command, value } to every
 //     subscribed client (the C# relay the sidecar + control page ride).
 //
@@ -169,10 +169,15 @@ http.listen(HTTP_PORT, '127.0.0.1', () => {
 // ── WebSocket server (SB WebSocket Server mimic) ─────────────────────────────
 const wss = new WebSocketServer({ host: '127.0.0.1', port: WS_PORT });
 const clients = new Set();
+const pending = new Map();
+let serial = 0;
 
 wss.on('error', (err) => { console.error('[mock] WS error:', err.message); process.exit(1); });
 wss.on('connection', (ws) => {
   clients.add(ws);
+  ws.send(JSON.stringify({ request: 'Hello', info: {
+    name: process.env.MOCK_PROFILE || 'Octet test', instanceId: process.env.MOCK_INSTANCE_ID || 'octet-mock',
+  } }));
   ws.subscribedCustom = false; // only a correctly-subscribed client receives broadcasts
   ws.on('message', (raw) => {
     let m;
@@ -186,50 +191,71 @@ wss.on('connection', (ws) => {
       console.log('[mock] Subscribe', ws.subscribedCustom ? 'OK (general.Custom)' : 'IGNORED (expected lowercase events.general:["Custom"])');
       ws.send(JSON.stringify({ id: m.id, status: 'ok', result: { events: m.events } }));
     } else if (m.request === 'DoAction') {
-      ws.send(JSON.stringify({ id: m.id, status: 'ok' }));
-      const name = m.action && m.action.name;
-      if (name === 'Octet Push') {
-        const payload = m.args && m.args.octetPayload;
-        if (typeof payload === 'string' && payload.trim().startsWith('{')) {
-          // Sidecar path: persist + broadcast (mirrors octet-push.cs).
-          storedPayload = payload;
-          stats.pushCount++;
-          broadcast(customEvent(storedPayload));
-          console.log(`[mock] Octet Push (sidecar) — ${payload.length} bytes`);
-        } else if (ws.subscribedCustom) {
-          // Sync-on-connect path: replay to the requesting client only.
-          ws.send(customEvent(storedPayload || EMPTY_UPDATE));
-          console.log('[mock] Octet Push (sync replay)');
-        }
-      } else if (name === 'Octet Command') {
-        let command = String(m.args?.command ?? '');
-        let value = m.args?.value == null ? '' : String(m.args.value);
-        // Chat Command triggers set their own `command` ("!octet") + commandId;
-        // mirror octet-command.cs's mapping so verify covers the chat path.
-        if (m.args?.commandId) {
-          const rawIn = String(m.args?.rawInput ?? '').trim();
-          const chatCmd = command.trim().replace(/^!/, '').toLowerCase();
-          if (chatCmd === 'octet') {
-            const sp = rawIn.indexOf(' ');
-            command = sp < 0 ? rawIn : rawIn.slice(0, sp);
-            value = sp < 0 ? '' : rawIn.slice(sp + 1).trim();
-          } else {
-            command = chatCmd;
-            value = rawIn;
-          }
-        }
-        if (command) {
-          stats.commandCount++;
-          broadcast(customEvent(JSON.stringify({ type: 'octet:command', command, value })));
-          console.log(`[mock] Octet Command → ${command}`);
-        }
-      }
+      queueAction(ws, m);
     }
   });
   ws.on('close', () => clients.delete(ws));
 });
 wss.on('listening', () => console.log(`[mock] WS    ws://127.0.0.1:${WS_PORT}  (Streamer.bot mock)`));
 
+function queueAction(ws, { id, action, args = {} }) {
+  const name = action?.name;
+  if (!['Octet Command', 'Octet Push'].includes(name) || process.env.MOCK_MISSING_ACTION === name) {
+    ws.send(JSON.stringify({ id, status: 'error', error: 'Action not found' }));
+    return;
+  }
+  const overlap = process.env.MOCK_ARG_BLEED === '1';
+  const queueName = overlap ? 'Default' : 'Mock Blocking';
+  ws.send(JSON.stringify({ id, status: 'ok', args: {
+    ...args, actionName: name, actionId: 'mock-' + name,
+    runningActionId: String(++serial), queueName, actionQueuedAt: new Date().toISOString(),
+  } }));
+  // With overlap enabled two same-action invocations share the latest arguments.
+  pending.set(name, args);
+  setTimeout(() => execute(name, overlap ? pending.get(name) : args), overlap ? 15 : 0);
+}
+
+function execute(name, args) {
+  const fail = message => broadcast(customEvent(JSON.stringify({ type: 'octet:error', message })));
+  if (process.env.MOCK_FAIL_ACTION === name) return fail('Mock execution failed');
+  if (name === 'Octet Push') {
+    const body = String(args.octetPayload ?? '').trim();
+    if (body) {
+      if (!body.startsWith('{') || !body.endsWith('}')) return fail('octetPayload is not a JSON object');
+      storedPayload = body;
+      stats.pushCount++;
+    }
+    broadcast(customEvent(storedPayload || EMPTY_UPDATE));
+    return;
+  }
+  let command = String(args.command ?? '').trim();
+  let value = String(args.value ?? '');
+  const raw = String(args.rawInput ?? '').trim();
+  const chat = String(args.commandId ?? '').trim();
+  if (chat || !command) {
+    const trigger = command.replace(/^!+/, '').toLowerCase();
+    if (!chat || trigger === 'octet') {
+      const space = raw.indexOf(' ');
+      command = space < 0 ? raw : raw.slice(0, space);
+      value = space < 0 ? '' : raw.slice(space + 1).trim();
+    } else {
+      command = trigger;
+      value = raw;
+    }
+  }
+  if (!command) return;
+  stats.commandCount++;
+  broadcast(customEvent(JSON.stringify({ type: 'octet:command', command, value })));
+}
+
 function broadcast(msg) {
   for (const ws of clients) { if (ws.subscribedCustom) { try { ws.send(msg); } catch {} } }
 }
+
+// A successful GET alone could be a stale process from a different checkout.
+let listeners = 0;
+function listening() {
+  if (++listeners === 2) process.send?.({ ready: process.pid });
+}
+http.once('listening', listening);
+wss.once('listening', listening);

@@ -9,9 +9,9 @@
 //           [4] HTTP maps  [5] panel-core transport  [6] sidecar E2E
 //           [7] auto-scheduling (stop on completed / wait for start)
 
-import { spawn } from 'node:child_process';
+import { startMock, startSidecar, stopChild, assertAlive, waitFor, isStatus, statusOf, client as openClient } from './tools/test-kit.mjs';
 import { readFile, writeFile, rm } from 'node:fs/promises';
-import { createServer as httpServer, get as httpGet, request as httpRequest } from 'node:http';
+import { get as httpGet, request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -23,7 +23,6 @@ import { FORMATS, pickFormat } from './overlay/formats/index.js';
 
 const HTTP_PORT = 7479;
 const WS_PORT = 8086;
-const GUARD_PORT = 7499;
 const ROOT = fileURLToPath(new URL('.', import.meta.url));
 
 let pass = 0, fail = 0;
@@ -56,52 +55,6 @@ function httpPost(port, path, payload) {
     req.on('error', () => resolve({ status: 0, body: '' }));
     req.end(payload);
   });
-}
-
-// A ws client that subscribes to General.Custom, buffers unwrapped payloads, and
-// can drive the sidecar via the "Octet Command" relay — exactly like the control page.
-async function wsClient(port) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/`);
-  const events = [];
-  const waiters = [];
-  let id = 0;
-  ws.on('message', (raw) => {
-    let m; try { m = JSON.parse(raw.toString()); } catch { return; }
-    if (!(m && m.event && m.event.source === 'General' && m.event.type === 'Custom')) return;
-    let d = m.data; if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
-    events.push(d);
-    for (const w of waiters.slice()) { if (w.pred(d)) { waiters.splice(waiters.indexOf(w), 1); w.resolve(d); } }
-  });
-  await new Promise((res, rej) => { ws.on('open', res); ws.on('error', rej); });
-  ws.send(JSON.stringify({ request: 'Subscribe', id: 'sub', events: { general: ['Custom'] } }));
-  await sleep(80);
-  return {
-    events,
-    doAction(name, args) { ws.send(JSON.stringify({ request: 'DoAction', id: String(++id), action: { name }, args: args || {} })); },
-    command(command, value) { this.doAction('Octet Command', value === undefined ? { command } : { command, value }); },
-    next(pred, ms = 4000) {
-      const hit = events.find(pred);
-      if (hit) return Promise.resolve(hit);
-      return new Promise((res, rej) => {
-        const t = setTimeout(() => { const i = waiters.findIndex((w) => w.resolve === res); if (i >= 0) waiters.splice(i, 1); rej(new Error('timeout')); }, ms);
-        waiters.push({ pred, resolve: (d) => { clearTimeout(t); res(d); } });
-      });
-    },
-    status(pred, ms = 4000) {
-      return this.next((d) => {
-        if (!(d.type === 'octet:command' && d.command === '__status')) return false;
-        try { return pred(JSON.parse(d.value)); } catch { return false; }
-      }, ms);
-    },
-    close() { try { ws.close(); } catch {} },
-  };
-}
-
-function startMock() {
-  const child = spawn(process.execPath, ['mock-sb-server.mjs'], {
-    cwd: ROOT, env: { ...process.env, SB_HTTP_PORT: String(HTTP_PORT), SB_WS_PORT: String(WS_PORT) }, stdio: 'ignore',
-  });
-  return child;
 }
 
 async function main() {
@@ -172,8 +125,7 @@ async function main() {
     check('stub provider throws not-implemented', threw);
 
     // ── Mock up for the remaining sections ─────────────────────────────────
-    mock = startMock();
-    await waitUntil(async () => (await httpText(HTTP_PORT, '/mock/stats')).status === 200, 5000, 120);
+    mock = await startMock();
 
     // ── [4] HTTP maps ──────────────────────────────────────────────────────
     console.log('\n[4] HTTP maps');
@@ -218,60 +170,58 @@ async function main() {
     // ── [6] sidecar E2E ────────────────────────────────────────────────────
     console.log('\n[6] sidecar E2E');
     await writeFile(tmpConfig, JSON.stringify({ tournamentUrl: null, showFlags: true, autoStart: false }), 'utf-8');
-    client = await wsClient(WS_PORT);
-    sidecar = spawn(process.execPath, ['octet-sidecar.mjs'], {
-      cwd: ROOT,
-      env: { ...process.env, SB_WS_URL: `ws://127.0.0.1:${WS_PORT}/`, OCTET_CONFIG: tmpConfig, OCTET_GUARD_PORT: String(GUARD_PORT) },
-      stdio: 'ignore',
-    });
-    await client.status((s) => s.type === 'octet:status', 6000); // sidecar connected + first status
-    check('sidecar connects + emits status', true);
+    client = await openClient();
+    sidecar = startSidecar(tmpConfig, { OCTET_ALLOW_STUB: '1' });
+    const initial = await client.status(0);
+    check('sidecar starts stopped with no URL', initial.type === 'octet:status' && !initial.polling && !initial.url);
 
-    client.command('setUrl', 'stub:platforms/fixtures/stub-result.json');
-    await client.status((s) => s.platform === 'stub', 5000);
-    check('setUrl stub → platform=stub', true);
+    const interval = await client.status(client.command('setInterval', '37000'));
+    check('changed interval returned in fresh status', interval.intervalMs === 37000);
+    const phase = await client.status(client.command('setPhase', 'Top 8'));
+    check('selected phase before first fetch', phase.phaseName === 'Top 8');
+    const probe = await client.status(client.command('status'));
+    check('status returns current settings', probe.phaseName === 'Top 8' && probe.intervalMs === 37000);
 
-    client.command('start');
-    const up = await client.next((d) => d.type === 'octet:update' && d.format === 'bracket', 6000);
+    const url = 'stub:platforms/fixtures/stub-result.json';
+    const selected = await client.status(client.command('setUrl', url));
+    check('selecting a stub preserves stopped state', selected.url === url && selected.platform === 'stub' && !selected.polling);
+
+    const start = client.command('start');
+    const up = await client.next(start, d => d.type === 'octet:update' && d.format === 'bracket');
     check('start → bracket octet:update pushed', up.standings.length === 8 && up.sets.length === 4 && up.tournament.name.includes('Stub Invitational'));
+    const first = await client.status(start, s => s.lastPollAt && s.polling);
+    const stats = async () => JSON.parse((await httpText(HTTP_PORT, '/mock/stats')).body);
+    const before = await stats();
+    const polled = await client.status(client.command('pollNow'), s => s.lastPollAt > first.lastPollAt);
+    check('new poll ran and suppressed identical data', !polled.lastError && (await stats()).pushCount === before.pushCount);
 
-    const beforeStats = JSON.parse((await httpText(HTTP_PORT, '/mock/stats')).body);
-    client.command('pollNow');
-    await sleep(700);
-    const afterStats = JSON.parse((await httpText(HTTP_PORT, '/mock/stats')).body);
-    check('identical poll is diff-suppressed', afterStats.pushCount === beforeStats.pushCount);
+    const flags = client.command('setFlags', 'false');
+    const noflag = await client.next(flags, d => d.type === 'octet:update');
+    const changed = await client.status(flags);
+    check('flags change preserves the full result', !changed.showFlags && noflag.showFlags === false
+      && noflag.standings.length === 8 && noflag.sets.length === 4);
 
-    client.command('setFlags', 'false');
-    const noflag = await client.next((d) => d.type === 'octet:update' && d.showFlags === false, 5000);
-    check('setFlags off → re-push showFlags=false', noflag.showFlags === false);
+    const format = await client.status(client.command('setFormat', 'list'), s => s.lastPollAt > polled.lastPollAt);
+    check('setFormat list reflected after poll', format.format === 'list' && format.polling && !format.lastError);
 
-    client.command('setFormat', 'list');
-    await client.status((s) => s.format === 'list', 5000);
-    check('setFormat list → config reflected in status', true);
+    const stopped = await client.status(client.command('stop'));
+    check('stop ends active polling', !stopped.polling && stopped.url === url && !stopped.auto.waitingUntil);
 
-    client.command('stop');
-    await client.status((s) => s.polling === false, 5000);
-    check('stop → polling false', true);
+    const saved = async predicate => waitFor(async () => {
+      try {
+        const value = JSON.parse(await readFile(tmpConfig, 'utf8'));
+        return predicate(value) && value;
+      } catch { return false; }
+    }, 'persisted settings');
+    const persisted = await saved(c => c.autoStart === false && c.tournamentUrl === url && c.format === 'list');
+    check('config persisted', persisted.showFlags === false && persisted.pollIntervalMs === 37000);
 
-    await sleep(300); // let the sidecar's async persist() finish before we read it
-    const persisted = JSON.parse(await readFile(tmpConfig, 'utf-8'));
-    check('config persisted (url + autoStart false)', persisted.tournamentUrl === 'stub:platforms/fixtures/stub-result.json' && persisted.autoStart === false && persisted.showFlags === false);
-
-    // ── [7] auto-scheduling ────────────────────────────────────────────────
     console.log('\n[7] auto-scheduling');
-    // client.next()/status() scan the WHOLE event log, so predicates that also
-    // match earlier statuses resolve instantly on history. These tests scan
-    // only the events that arrived after a recorded mark.
-    const isStatus = (d) => d.type === 'octet:command' && d.command === '__status';
-    const statusOf = (d) => { try { return JSON.parse(d.value); } catch { return null; } };
-    const mark = () => client.events.length;
-    const since = async (at, pred, ms = 6000) => {
-      for (let i = 0; i * 100 < ms; i++) {
-        const hit = client.events.slice(at).filter(pred).pop();
-        if (hit) return hit;
-        await sleep(100);
-      }
-      return null;
+    const mark = () => client.mark();
+    const since = (at, pred, ms) => client.next(at, pred, ms);
+    const select = async file => {
+      const value = 'stub:' + file;
+      await client.status(client.command('setUrl', value), s => s.url === value);
     };
 
     // A poll that returns `completed` pushes the final payload, then stops
@@ -281,7 +231,7 @@ async function main() {
       standings: [{ placement: 1, name: 'Flash', flag: null }, { placement: 2, name: 'Gale', flag: null }],
       sets: [], groups: [],
     }), 'utf-8');
-    client.command('setUrl', `stub:${doneFix}`);
+    await select(doneFix);
     const atDone = mark();
     client.command('start');
     const evDone = await since(atDone, (d) => isStatus(d) && statusOf(d)?.auto?.stopped === 'completed');
@@ -296,7 +246,7 @@ async function main() {
       tournamentName: 'Tomorrow Cup', state: 'upcoming', startAt: upStartAt, format: 'list',
       bracketType: null, phaseName: null, standings: [], sets: [], groups: [],
     }), 'utf-8');
-    client.command('setUrl', `stub:${upFix}`);
+    await select(upFix);
     const atUp = mark();
     client.command('start');
     const evWait = await since(atUp, (d) => isStatus(d) && !!statusOf(d)?.auto?.waitingUntil);
@@ -310,7 +260,7 @@ async function main() {
       tournamentName: 'Soon Cup', state: 'upcoming', startAt: new Date(Date.now() + 1500).toISOString(),
       format: 'list', bracketType: null, phaseName: null, standings: [], sets: [], groups: [],
     }), 'utf-8');
-    client.command('setUrl', `stub:${soonFix}`);
+    await select(soonFix);
     const atSoon = mark();
     client.command('start');
     await since(atSoon, (d) => isStatus(d) && !!statusOf(d)?.auto?.waitingUntil);
@@ -328,7 +278,7 @@ async function main() {
     const atAutoOff = mark();
     client.command('setAutoSchedule', 'off');
     await since(atAutoOff, (d) => isStatus(d) && statusOf(d)?.auto?.enabled === false, 4000);
-    client.command('setUrl', `stub:${doneFix}`);
+    await select(doneFix);
     const atManual = mark();
     client.command('start');
     const evManual = await since(atManual, (d) => isStatus(d) && statusOf(d)?.auto?.eventState === 'completed' && !!statusOf(d)?.lastPollAt);
@@ -337,16 +287,16 @@ async function main() {
     const atStop = mark();
     client.command('stop');
     await since(atStop, (d) => isStatus(d) && statusOf(d)?.polling === false, 4000);
-    await sleep(300);
-    const persistedAuto = JSON.parse(await readFile(tmpConfig, 'utf-8'));
-    check('autoSchedule persisted', persistedAuto.autoSchedule === false);
+    const persistedAuto = await saved(c => c.autoStart === false && c.autoSchedule === false);
+    check('autoSchedule persisted', persistedAuto.tournamentUrl === 'stub:' + doneFix);
+    assertAlive();
   } catch (err) {
     fail++;
     console.log(`  ✘ unexpected error — ${err && err.stack ? err.stack : err}`);
   } finally {
     try { client && client.close(); } catch {}
-    try { sidecar && sidecar.kill(); } catch {}
-    try { mock && mock.kill(); } catch {}
+    await stopChild(sidecar);
+    await stopChild(mock);
     try { await rm(tmpConfig, { force: true }); } catch {}
     try { await rm(doneFix, { force: true }); } catch {}
     try { await rm(upFix, { force: true }); } catch {}

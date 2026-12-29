@@ -11,11 +11,15 @@
   "scripts": {
     "start": "node mock-sb-server.mjs",
     "sidecar": "node octet-sidecar.mjs",
-    "verify": "node verify.mjs",
+    "verify": "node verify.mjs && node tools/mock.test.mjs && node tools/provider.test.mjs",
     "verify:render": "node verify-render.mjs",
-    "shots": "node tools/shots.mjs"
+    "shots": "node tools/shots.mjs",
+    "verify:cs": "node tools/verify-cs.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.0"
   }
 }
