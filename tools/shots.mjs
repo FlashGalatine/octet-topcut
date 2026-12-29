@@ -77,7 +77,7 @@ async function main() {
     await shoot(page, join(DOCS, 'octet-list.png'));
     console.log('  octet-list.png');
 
-    await push(gridPayload());
+    await push({ ...gridPayload(), generatedAt: new Date().toISOString() });
     await page.waitForSelector('.fmt-grid .oc-pool', { timeout: 8000 });
     await shoot(page, join(DOCS, 'octet-grid.png'));
     console.log('  octet-grid.png');

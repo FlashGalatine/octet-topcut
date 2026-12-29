@@ -9,7 +9,7 @@ export async function verifyPresentation({ check, page, dock, push }) {
     await dock.getByText('Literal test', { exact: false }).first().waitFor();
     check('status displays provider and format as text', await dock.locator('#status').evaluate((el, marker) =>
       !el.querySelector('em') && el.textContent.split(marker).length === 3, literal));
-    await push({ type: 'octet:update', format: literal, tournament: { name: 'Preview test' }, standings: [{ name: literal }] });
+    await push({ type: 'octet:update', generatedAt: '2026-07-22T20:18:00.000Z', format: literal, tournament: { name: 'Preview test' }, standings: [{ name: literal }] });
     await dock.locator('#preview').filter({ hasText: 'Preview test' }).waitFor();
     check('preview displays format and leader as text', await dock.locator('#preview').evaluate((el, marker) =>
       !el.querySelector('em') && el.textContent.split(marker).length === 3, literal));
@@ -67,4 +67,22 @@ export async function verifyPresentation({ check, page, dock, push }) {
     const names = await draw(topEight({ showFlags, sponsor: 'Unofficial Example Gaming | Long Sponsor' }));
     check('sponsors leave room for every tag with flags ' + showFlags, names.visible && names.tags === result.tags);
   }
+  const newer = { ...topEight(), generatedAt: '2030-01-02T00:00:02Z' };
+  const older = { ...topEight(), tournament: { name: 'Old tournament' }, generatedAt: '2030-01-02T00:00:01Z' };
+  await push(newer);
+  await dock.locator('#preview').filter({ hasText: 'Sunday Invitational' }).waitFor();
+  await push(older);
+  await page.waitForTimeout(100);
+  check('old replay cannot replace the scene', (await page.locator('#tourney').textContent()).includes('Sunday Invitational'));
+  check('old replay cannot replace the preview', (await dock.locator('#preview').textContent()).includes('Sunday Invitational'));
+  const epoch = '2030-01-02T01:00:00Z';
+  const clear = { type: 'octet:update', selectedAt: epoch, generatedAt: epoch, tournament: null, standings: [], sets: [], groups: [], format: 'list' };
+  await push(clear);
+  await page.locator('.oc-empty').waitFor();
+  await push({ ...older, selectedAt: '2030-01-01T00:00:00Z', generatedAt: '2030-01-02T02:00:00Z' });
+  await page.waitForTimeout(100);
+  check('selection change rejects even a restamped previous result', !(await page.locator('#tourney').textContent()));
+  await push({ ...newer, selectedAt: epoch, generatedAt: '2030-01-02T01:00:01Z' });
+  await page.locator('.oc-bracket').waitFor();
+  check('fresh data after a clear remains visible', (await page.locator('#tourney').textContent()).includes('Sunday Invitational'));
 }

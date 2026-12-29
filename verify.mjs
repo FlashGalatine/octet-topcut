@@ -161,6 +161,7 @@ async function main() {
     globalThis.WebSocket = WebSocket;
     window.addEventListener('octet:update', (e) => dispatched.push(e.detail));
 
+    await import(pathToFileURL(join(ROOT, 'octet-shared', 'update-order.js')).href);
     await import(pathToFileURL(join(ROOT, 'octet-shared', 'panel-core.js')).href);
     await waitUntil(() => dispatched.length >= 1, 4000);
     check('sync-on-connect replays empty octet:update', dispatched.length >= 1 && Array.isArray(dispatched[dispatched.length - 1].standings) && dispatched[dispatched.length - 1].standings.length === 0);

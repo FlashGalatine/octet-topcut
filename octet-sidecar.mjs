@@ -38,6 +38,7 @@ import { resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { createDelivery } from './octet-delivery.mjs';
 import { bounded } from './platforms/deadline.js';
 import { detectPlatform } from './platforms/index.js';
 
@@ -54,7 +55,7 @@ const MIN_INTERVAL_MS = 15000;
 const MAX_BACKOFF_MS = 300000; // 5 min cap when the provider keeps erroring
 const VALID_FORMATS = ['auto', 'bracket', 'grid', 'list'];
 const WAITING_POLL_MS = 300000; // 5 min re-check while upcoming with no usable start time
-const MAX_WAIT_MS = 6 * 3600000; // longest single sleep while waiting on a start time
+const MAX_WAIT_MS = 15 * 60000; // longest single sleep while waiting on a start time
 
 let config = {
   startggApiKey: null,
@@ -86,6 +87,20 @@ let autoStopped = null; // 'completed' after an automatic stop, for the status l
 let sbWs = null;
 let sbReconnectTimer = null;
 let sbMsgId = 0;
+let selectionTime = Date.now();
+let lastStamp = 0;
+let deliveryError = '';
+let selectionPending = false;
+let statusTimer = null;
+const delivery = createDelivery(doAction, message => {
+  deliveryError = message;
+  pushStatus();
+});
+
+function stamp() {
+  lastStamp = Math.max(lastStamp + 1, Date.now(), selectionTime);
+  return { generatedAt: new Date(lastStamp).toISOString(), selectedAt: new Date(selectionTime).toISOString() };
+}
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
@@ -250,7 +265,7 @@ function nextDelayAuto() {
   if (eventState === 'upcoming') {
     const untilStart = eventStartAt ? Date.parse(eventStartAt) - Date.now() : NaN;
     const hasStart = Number.isFinite(untilStart) && untilStart > 0;
-    // MAX_WAIT_MS chunks a far-off start into cheap once-per-6h re-checks (also
+    // MAX_WAIT_MS chunks a far-off start into cheap quarter-hour re-checks (also
     // catches organisers moving the date). No/passed start time → slow re-check.
     const wait = hasStart ? Math.min(untilStart, MAX_WAIT_MS) : Math.max(WAITING_POLL_MS, config.pollIntervalMs);
     waitingUntil = new Date(Date.now() + wait).toISOString();
@@ -277,9 +292,10 @@ async function pollOnce(once) {
     eventState = result.state || 'in_progress';
     eventStartAt = strOrNull(result.startAt);
     lastPayload = payload;
-    if (hash !== lastHash) {
+    selectionPending = false;
+    if (hash !== lastHash || delivery.exhausted) {
       lastHash = hash;
-      pushUpdate(payload);
+      delivery.update(payload);
     }
   } catch (err) {
     if (token !== generation) return;
@@ -370,7 +386,7 @@ function buildPayload(result, url) {
     phaseName: result.phaseName || null,
     bracketType: result.bracketType || null,
     showFlags: config.showFlags,
-    generatedAt: new Date().toISOString(),
+    ...stamp(),
     standings,
     sets: Array.isArray(result.sets) ? result.sets : [],
     groups: Array.isArray(result.groups) ? result.groups : [],
@@ -388,39 +404,27 @@ function blankPayload() {
     phaseName: null,
     bracketType: null,
     showFlags: config.showFlags,
-    generatedAt: new Date().toISOString(),
+    ...stamp(),
     standings: [],
     sets: [],
     groups: [],
   };
 }
 
-// Re-push the current state NOW, restamped with the live showFlags. Config-only
-// changes have to reach the overlay even when polling is off.
-function pushCurrent() {
-  const payload = {
-    ...(lastPayload || blankPayload()),
-    showFlags: config.showFlags,
-    generatedAt: new Date().toISOString(),
-  };
-  lastPayload = payload;
-  lastHash = hashPayload(payload); // pushUpdate resets this to null if SB is down
-  pushUpdate(payload);
+// A format or phase change needs provider data for that selection. Keep the
+// existing picture on screen until a real result replaces it.
+function refreshSelection() {
+  selectionPending = !!config.tournamentUrl;
+  lastPayload = null;
+  lastHash = null;
+  persist();
+  if (!config.tournamentUrl) pushStatus();
+  else if (polling) schedulePoll(0);
+  else queueFetch(true);
 }
 
-// Change detection: only what the scene renders.
-function hashPayload(p) {
-  return JSON.stringify([
-    p.tournament?.name ?? '',
-    p.tournament?.state ?? '',
-    p.format,
-    p.phaseName ?? '',
-    p.bracketType ?? '',
-    p.showFlags,
-    p.standings,
-    p.sets.map((s) => [s.id, s.state, s.winner, s.p1?.name, s.p1?.score, s.p2?.name, s.p2?.score]),
-    p.groups,
-  ]);
+function hashPayload({ generatedAt, selectedAt, ...visible }) {
+  return JSON.stringify(visible);
 }
 
 // ── Streamer.bot WS client ────────────────────────────────────────────────────
@@ -429,26 +433,34 @@ function connectSb() {
   if (sbWs && sbWs.readyState === WebSocket.OPEN) return;
   try {
     sbWs = new WebSocket(SB_WS_URL);
+    let subscription;
     sbWs.on('open', () => {
       if (sbReconnectTimer) { clearTimeout(sbReconnectTimer); sbReconnectTimer = null; }
       // Lowercase `general` — the SB Subscribe case gotcha (delivered events carry
       // capitalized 'General'; a capitalized Subscribe silently receives nothing).
-      sbWs.send(JSON.stringify({ request: 'Subscribe', id: String(++sbMsgId), events: { general: ['Custom'] } }));
+      subscription = String(++sbMsgId);
+      sbWs.send(JSON.stringify({ request: 'Subscribe', id: subscription, events: { general: ['Custom'] } }));
       log(`Connected to Streamer.bot at ${SB_WS_URL}`);
-      pushStatus();
     });
-    sbWs.on('close', () => { sbWs = null; scheduleSbReconnect(); });
+    sbWs.on('close', () => { delivery.disconnected(); sbWs = null; scheduleSbReconnect(); });
     sbWs.on('error', (e) => { log(`SB WS error: ${e.message} — is SB's WebSocket Server on ${SB_WS_URL} with auth OFF?`); });
     sbWs.on('message', (raw) => {
       let m;
       try { m = JSON.parse(raw.toString()); } catch { return; }
-      if (m && m.id && !m.event) return; // request acks
+      if (m?.id && !m.event) {
+        if (m.id === subscription) {
+          if (m.status !== 'ok') return sbWs.close();
+          delivery.connected();
+          pushStatus();
+        } else delivery.receipt(m);
+        return;
+      }
       if (!(m && m.event && m.event.source === 'General' && m.event.type === 'Custom')) return;
       let d = m.data;
       if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
-      // Echo-loop guard: this client also hears its own octet:update /
-      // octet:status broadcasts. Consume ONLY the command channel.
-      if (!d || typeof d !== 'object' || d.type !== 'octet:command') return;
+      if (!d || typeof d !== 'object') return;
+      delivery.observe(d);
+      if (d.type !== 'octet:command') return;
       dispatch(String(d.command ?? ''), String(d.value ?? ''));
     });
   } catch {
@@ -464,23 +476,20 @@ function scheduleSbReconnect() {
 function doAction(name, args) {
   if (!sbWs || sbWs.readyState !== WebSocket.OPEN) return false;
   try {
-    sbWs.send(JSON.stringify({ request: 'DoAction', id: String(++sbMsgId), action: { name }, args }));
-    return true;
+    const id = String(++sbMsgId);
+    sbWs.send(JSON.stringify({ request: 'DoAction', id, action: { name }, args }));
+    return id;
   } catch { return false; }
 }
 
-// octet:update rides the "Octet Push" action so the C# side persists it for the
-// sync-on-connect replay.
-function pushUpdate(payload) {
-  if (!doAction('Octet Push', { octetPayload: JSON.stringify(payload) })) {
-    // SB is down — force a re-push on the next successful poll after reconnect.
-    lastHash = null;
-  }
+// Coalesce a command and its immediate completion into one fresh snapshot.
+function pushStatus() {
+  if (statusTimer) return;
+  statusTimer = setTimeout(publishStatus, 12);
 }
 
-// octet:status is ephemeral (never persisted) — it rides the "Octet Command"
-// relay with the reserved command "__status". dispatch() ignores its own echo.
-function pushStatus() {
+function publishStatus() {
+  statusTimer = null;
   const status = {
     type: 'octet:status',
     polling,
@@ -492,7 +501,9 @@ function pushStatus() {
     showFlags: config.showFlags,
     lastPollAt,
     nextPollAt: nextPollAt ? new Date(nextPollAt).toISOString() : null,
-    lastError,
+    lastError: deliveryError || lastError,
+    deliveryError,
+    selectionPending,
     intervalMs: config.pollIntervalMs,
     // Auto-scheduling snapshot: what the last poll said about the event and
     // what the scheduler is doing about it (docs/PROTOCOL.md).
@@ -504,7 +515,7 @@ function pushStatus() {
       stopped: autoStopped, // 'completed' | null
     },
   };
-  doAction('Octet Command', { command: '__status', value: JSON.stringify(status) });
+  delivery.status(status);
 }
 
 // ── Command dispatch (inbound half of the bus) ────────────────────────────────
@@ -537,7 +548,13 @@ function dispatch(name, value) {
     case 'setUrl': {
       const next = strOrNull(value);
       try { validateUrl(next); } catch (err) { return rejectCommand(err.message); }
+      if (next === config.tournamentUrl) return pushStatus();
       invalidatePoll();
+      delivery.discard();
+      deliveryError = '';
+      selectionPending = false;
+      selectionTime = Math.max(Date.now(), lastStamp + 1, selectionTime + 1);
+      lastPayload = null;
       consecutiveErrors = 0;
       lastPollAt = null;
       config.tournamentUrl = next;
@@ -548,10 +565,8 @@ function dispatch(name, value) {
       eventState = null; // new tournament — forget the old one's state/schedule
       eventStartAt = null;
       autoStopped = null;
-      if (!next) {
-        lastPayload = null;
-        return stopPolling();
-      }
+      delivery.update(blankPayload());
+      if (!next) return stopPolling();
       persist();
       if (polling) schedulePoll(0);
       pushStatus();
@@ -570,24 +585,25 @@ function dispatch(name, value) {
       const f = String(value ?? '').trim().toLowerCase();
       invalidatePoll();
       config.format = f;
-      lastHash = null; // format changes what the provider fetches — re-poll
-      persist();
-      if (polling) schedulePoll(0); else pushStatus();
+      refreshSelection();
       return;
     }
     case 'setPhase':
       invalidatePoll();
       config.phaseName = strOrNull(value);
-      lastHash = null;
-      persist();
-      if (polling) schedulePoll(0); else pushStatus();
+      refreshSelection();
       return;
     case 'setFlags':
       config.showFlags = truthy(value);
       persist();
-      // showFlags doesn't change fetched data — reflect it instantly whether or
-      // not we're polling.
-      pushCurrent();
+      if (!lastPayload) {
+        if (config.tournamentUrl) queueFetch(true);
+        else pushStatus();
+        return;
+      }
+      lastPayload = { ...lastPayload, showFlags: config.showFlags, ...stamp() };
+      lastHash = hashPayload(lastPayload);
+      delivery.update(lastPayload);
       pushStatus();
       return;
     case 'setAutoSchedule':

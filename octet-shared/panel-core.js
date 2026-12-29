@@ -42,9 +42,12 @@
 
   const setOffline = (off) => { if (document.body) document.body.classList.toggle('offline', off); };
 
+  const acceptUpdate = window.octetUpdateOrder();
+
   function dispatch(d) {
     if (!d || typeof d.type !== 'string') return;
     if (d.type === 'octet:update') {
+      if (!acceptUpdate(d)) return;
       window.__octetLast = d; // late-attach safety
       window.dispatchEvent(new CustomEvent('octet:update', { detail: d }));
     } else if (d.type === 'octet:error') {

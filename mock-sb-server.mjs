@@ -171,6 +171,7 @@ const wss = new WebSocketServer({ host: '127.0.0.1', port: WS_PORT });
 const clients = new Set();
 const pending = new Map();
 let serial = 0;
+let firstResult = process.env.MOCK_FIRST_RESULT;
 
 wss.on('error', (err) => { console.error('[mock] WS error:', err.message); process.exit(1); });
 wss.on('connection', (ws) => {
@@ -204,12 +205,26 @@ function queueAction(ws, { id, action, args = {} }) {
     ws.send(JSON.stringify({ id, status: 'error', error: 'Action not found' }));
     return;
   }
+  let fault;
+  if (firstResult && name === 'Octet Push' && args.octetPayload) {
+    let result;
+    try { result = JSON.parse(args.octetPayload); } catch {}
+    if (result?.tournament?.name) {
+      fault = firstResult;
+      firstResult = null;
+      if (fault === 'refuse') return ws.send(JSON.stringify({ id, status: 'error', error: 'Refused' }));
+      if (fault === 'disconnect') return ws.close();
+      if (fault === 'drop') return;
+    }
+  }
   const overlap = process.env.MOCK_ARG_BLEED === '1';
   const queueName = overlap ? 'Default' : 'Mock Blocking';
   ws.send(JSON.stringify({ id, status: 'ok', args: {
     ...args, actionName: name, actionId: 'mock-' + name,
     runningActionId: String(++serial), queueName, actionQueuedAt: new Date().toISOString(),
   } }));
+  if (fault === 'queued') return;
+  if (fault === 'fail') return broadcast(customEvent(JSON.stringify({ type: 'octet:error', message: 'Action failed' })));
   // With overlap enabled two same-action invocations share the latest arguments.
   pending.set(name, args);
   setTimeout(() => execute(name, overlap ? pending.get(name) : args), overlap ? 15 : 0);
