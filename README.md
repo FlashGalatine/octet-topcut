@@ -155,6 +155,11 @@ npm run shots             # four previews in a temporary folder
 npm run shots -- --write-docs  # explicitly replace the tracked screenshots
 ```
 
+The test runner enables local fixtures only in its disposable child process.
+For an isolated manual test, `OCTET_ALLOW_STUB=1` permits `stub:` references
+to local JSON files in the repository. Keep this variable unset in production.
+Fixture and command errors are reported in the dock.
+
 The browser checks require an installed Edge, Chrome or Playwright Chromium.
 Inspect the printed screenshot folder for visual issues. The C# check compiles
 the launcher without starting it. Neither check exercises a live installation.

@@ -32,5 +32,6 @@ export function detectPlatform(input) {
 }
 
 export function listSupportedPlatforms() {
-  return PLATFORMS.map((p) => ({ name: p.name, displayName: p.displayName }));
+  // Recognizing a URL does not guarantee the adapter can return results.
+  return PLATFORMS.filter(p => p.implemented).map((p) => ({ name: p.name, displayName: p.displayName }));
 }

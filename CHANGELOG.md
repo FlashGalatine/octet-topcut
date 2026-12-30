@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.16] — 2026-12-29
+
+### Sprint 3 · Commands and fixture access
+
+- Match command names case-insensitively, reject invalid input with a dock diagnostic and stop polling when the event URL is cleared.
+- Local fixtures now require explicit test opt-in and a JSON file inside the repository. Errors omit file contents and paths.
+- Replace and restart the sidecar. Keep chat unbound until the command action has been updated and permissions verified.
+
 ## [1.0.14] — 2026-12-29
 
 ### Sprint 2 · Bracket and dock

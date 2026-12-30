@@ -114,6 +114,7 @@ query OctetPhaseGroups($pid: ID!) {
 
 export const startgg = {
   name: 'startgg',
+  implemented: true,
   displayName: 'start.gg',
 
   matches(input) {
