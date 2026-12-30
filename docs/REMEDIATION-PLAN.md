@@ -57,6 +57,8 @@ Use one **blocking** action queue per installation for `Octet Command` and `Octe
 
 ## Sprint plan
 
+**Sprint 6 update.** The helper now requires a private instance profile. Simulations cover a reused endpoint, pending results, a silent peer, duplicate launches, damaged settings and a failed file replacement. Confirm each selected bot’s name and startup behavior during rehearsal.
+
 **Sprint 5 update.** A changed URL now clears replay immediately. Both pages reject older results. The sidecar verifies broadcasts, retries the newest pending update and refreshes a stopped selection on demand. Windows action failure checks will be repeated in Sprint 9.
 
 **Sprint 4 update.** A selection change or Stop now cancels superseded work. Poll now preserves the recurring schedule. The local suite exercises both provider paths, delay, deadline, retry and event-switch cases.

@@ -29,15 +29,16 @@
 // Test-only fixtures require OCTET_ALLOW_STUB=1 and local JSON inside the repo.
 //
 // Run:  start-octet.bat  ·  npm run sidecar
-// Env:  SB_WS_URL (default ws://127.0.0.1:8080/) · OCTET_GUARD_PORT (7498)
+// Env:  SB_WS_URL (default ws://127.0.0.1:8080/) · OCTET_GUARD_PORT (must match profile)
 //       OCTET_CONFIG (config file path override)
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { formats as VALID_FORMATS, localLog, readProfile, settingsStore } from './octet-state.mjs';
 import { createDelivery } from './octet-delivery.mjs';
 import { bounded } from './platforms/deadline.js';
 import { detectPlatform } from './platforms/index.js';
@@ -45,30 +46,16 @@ import { detectPlatform } from './platforms/index.js';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const CONFIG_PATH = process.env.OCTET_CONFIG || resolve(__dirname, 'config.json');
 const EXAMPLE_PATH = resolve(__dirname, 'config.example.json');
-const SB_WS_URL = process.env.SB_WS_URL || `ws://127.0.0.1:${process.env.SB_WS_PORT || 8080}/`;
-// Single-instance guard: a second launch (double-click + SB action) exits
-// cleanly instead of double-polling. Fortuna 7493, Greenroom 7495, Zipper 7496,
-// Zipper-verify 7497 are taken; Octet takes 7498.
-const GUARD_PORT = Number(process.env.OCTET_GUARD_PORT) || 7498;
+const log = localLog(CONFIG_PATH);
+const storage = settingsStore(CONFIG_PATH, EXAMPLE_PATH, log, pushStatus);
+let profile;
 
 const MIN_INTERVAL_MS = 15000;
 const MAX_BACKOFF_MS = 300000; // 5 min cap when the provider keeps erroring
-const VALID_FORMATS = ['auto', 'bracket', 'grid', 'list'];
 const WAITING_POLL_MS = 300000; // 5 min re-check while upcoming with no usable start time
 const MAX_WAIT_MS = 15 * 60000; // longest single sleep while waiting on a start time
 
-let config = {
-  startggApiKey: null,
-  tournamentUrl: null,
-  pollIntervalMs: 30000,
-  format: 'auto', // auto | bracket | grid | list
-  phaseName: null, // override which phase is the "top cut" (default: final phase)
-  showFlags: true,
-  // Auto-scheduling: stop polling when the event completes; while it hasn't
-  // started, sleep until the platform's start time instead of burning API calls.
-  autoSchedule: true,
-  autoStart: false,
-};
+let config;
 
 let polling = false;
 let pollTimer = null;
@@ -104,46 +91,9 @@ function stamp() {
 
 // ── Config ────────────────────────────────────────────────────────────────────
 
-async function loadConfig() {
-  let raw = null;
-  try {
-    raw = await readFile(CONFIG_PATH, 'utf-8');
-  } catch (err) {
-    if (err.code !== 'ENOENT') log(`Could not read config: ${err.message}`);
-  }
-  if (raw == null) {
-    try {
-      raw = await readFile(EXAMPLE_PATH, 'utf-8');
-      await writeFile(CONFIG_PATH, raw, 'utf-8');
-      log('Seeded config.json from config.example.json');
-    } catch {
-      log('No config.example.json — using built-in defaults');
-      return;
-    }
-  }
-  try { adoptConfig(JSON.parse(raw)); } catch (err) { log(`Bad config JSON: ${err.message}`); }
-}
-
-function adoptConfig(parsed) {
-  if (!parsed || typeof parsed !== 'object') return;
-  const fmt = String(parsed.format ?? 'auto').toLowerCase();
-  config = {
-    startggApiKey: strOrNull(parsed.startggApiKey) || strOrNull(process.env.STARTGG_API_KEY),
-    tournamentUrl: strOrNull(parsed.tournamentUrl),
-    pollIntervalMs: clampInt(parsed.pollIntervalMs, MIN_INTERVAL_MS, 3600000, 30000),
-    format: VALID_FORMATS.includes(fmt) ? fmt : 'auto',
-    phaseName: strOrNull(parsed.phaseName),
-    showFlags: parsed.showFlags === undefined ? true : !!parsed.showFlags,
-    autoSchedule: parsed.autoSchedule === undefined ? true : !!parsed.autoSchedule,
-    autoStart: !!parsed.autoStart,
-  };
-}
-
-async function persist() {
-  // autoStart persists the CURRENT polling intent so a sidecar restart resumes.
-  const out = { ...config, autoStart: polling };
-  try { await writeFile(CONFIG_PATH, JSON.stringify(out, null, 2), 'utf-8'); }
-  catch (err) { log(`Could not persist config: ${err.message}`); }
+function persist() {
+  // Keep an environment-only key out of the on-disk snapshot.
+  return storage.save({ ...config, autoStart: polling });
 }
 
 function strOrNull(v) {
@@ -279,7 +229,7 @@ function nextDelayAuto() {
 }
 
 async function pollOnce(once) {
-  const snapshot = { ...config };
+  const snapshot = { ...config, startggApiKey: config.startggApiKey || strOrNull(process.env.STARTGG_API_KEY) };
   const token = generation;
   const work = new AbortController();
   active = work;
@@ -304,9 +254,10 @@ async function pollOnce(once) {
     if (token !== generation) return;
     consecutiveErrors++;
     if (err.retryAt) retryAt = Math.max(retryAt, err.retryAt);
-    lastError = err?.message || 'Tournament request failed';
+    lastError = /^(?:start\.gg\b|Tournament poll timed out|Could not load a valid JSON fixture|Local fixtures are disabled|Choose a local JSON fixture|Unsupported tournament URL)/i.test(err?.message)
+      ? err.message : 'Tournament request failed';
     lastPollAt = new Date().toISOString();
-    log('poll failed: ' + lastError);
+    log('Tournament poll failed. Check the dock.');
   } finally {
     active = null;
     if (token === generation) {
@@ -434,43 +385,64 @@ function hashPayload({ generatedAt, selectedAt, ...visible }) {
 
 // ── Streamer.bot WS client ────────────────────────────────────────────────────
 
+let canResume = true;
+let closing = false;
 function connectSb() {
-  if (sbWs && sbWs.readyState === WebSocket.OPEN) return;
-  try {
-    sbWs = new WebSocket(SB_WS_URL);
-    let subscription;
-    sbWs.on('open', () => {
-      if (sbReconnectTimer) { clearTimeout(sbReconnectTimer); sbReconnectTimer = null; }
-      // Lowercase `general` — the SB Subscribe case gotcha (delivered events carry
-      // capitalized 'General'; a capitalized Subscribe silently receives nothing).
-      subscription = String(++sbMsgId);
-      sbWs.send(JSON.stringify({ request: 'Subscribe', id: subscription, events: { general: ['Custom'] } }));
-      log(`Connected to Streamer.bot at ${SB_WS_URL}`);
-    });
-    sbWs.on('close', () => { delivery.disconnected(); sbWs = null; scheduleSbReconnect(); });
-    sbWs.on('error', (e) => { log(`SB WS error: ${e.message} — is SB's WebSocket Server on ${SB_WS_URL} with auth OFF?`); });
-    sbWs.on('message', (raw) => {
-      let m;
-      try { m = JSON.parse(raw.toString()); } catch { return; }
-      if (m?.id && !m.event) {
-        if (m.id === subscription) {
-          if (m.status !== 'ok') return sbWs.close();
-          delivery.connected();
-          pushStatus();
-        } else delivery.receipt(m);
-        return;
-      }
-      if (!(m && m.event && m.event.source === 'General' && m.event.type === 'Custom')) return;
-      let d = m.data;
-      if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
-      if (!d || typeof d !== 'object') return;
-      delivery.observe(d);
-      if (d.type !== 'octet:command') return;
-      dispatch(String(d.command ?? ''), String(d.value ?? ''));
-    });
-  } catch {
-    scheduleSbReconnect();
+  if (closing || sbWs) return;
+  const socket = new WebSocket(profile.endpoint, { handshakeTimeout: 5000 });
+  let subscription;
+  let rejected = false;
+  const deadline = setTimeout(() => rejectPeer('Missing greeting or subscription reply'), 5000);
+
+  function rejectPeer(reason) {
+    if (rejected) return;
+    rejected = true;
+    log(reason);
+    socket.terminate();
   }
+
+  socket.on('close', () => {
+    clearTimeout(deadline);
+    if (socket === sbWs) {
+      delivery.disconnected();
+      sbWs = null;
+    }
+    if (!closing) scheduleSbReconnect();
+  });
+  socket.on('error', () => log('Streamer.bot connection failed. Check the local WebSocket server.'));
+  socket.on('message', raw => {
+    if (rejected || closing) return;
+    let m;
+    try { m = JSON.parse(raw.toString()); } catch { return; }
+    if (m?.request === 'Hello') {
+      if (subscription || m.info?.name !== profile.instanceName) {
+        return rejectPeer('Streamer.bot instance mismatch. Check octet-profile.json.');
+      }
+      // Subscribe only after the expected local instance has introduced itself.
+      subscription = String(++sbMsgId);
+      socket.send(JSON.stringify({ request: 'Subscribe', id: subscription, events: { general: ['Custom'] } }));
+      return;
+    }
+    if (socket !== sbWs) {
+      if (!subscription || m?.id !== subscription || m.event) return;
+      if (m.status !== 'ok') return rejectPeer('Streamer.bot refused the subscription');
+      clearTimeout(deadline);
+      sbWs = socket;
+      log('Connected to the configured Streamer.bot instance');
+      delivery.connected();
+      if (canResume && config.autoStart && config.tournamentUrl) startPolling();
+      canResume = false;
+      pushStatus();
+      return;
+    }
+    if (m?.id && !m.event) return delivery.receipt(m);
+    if (m?.event?.source !== 'General' || m.event.type !== 'Custom') return;
+    let d = m.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
+    if (!d || typeof d !== 'object') return;
+    delivery.observe(d);
+    if (d.type === 'octet:command') dispatch(String(d.command ?? ''), String(d.value ?? ''));
+  });
 }
 
 function scheduleSbReconnect() {
@@ -489,12 +461,13 @@ function doAction(name, args) {
 
 // Coalesce a command and its immediate completion into one fresh snapshot.
 function pushStatus() {
-  if (statusTimer) return;
+  if (!sbWs || statusTimer) return;
   statusTimer = setTimeout(publishStatus, 12);
 }
 
 function publishStatus() {
   statusTimer = null;
+  if (!sbWs) return;
   const status = {
     type: 'octet:status',
     polling,
@@ -506,7 +479,8 @@ function publishStatus() {
     showFlags: config.showFlags,
     lastPollAt,
     nextPollAt: nextPollAt ? new Date(nextPollAt).toISOString() : null,
-    lastError: deliveryError || lastError,
+    lastError: deliveryError || lastError || storage.error,
+    storageError: storage.error,
     deliveryError,
     selectionPending,
     intervalMs: config.pollIntervalMs,
@@ -555,7 +529,12 @@ function dispatch(name, value) {
       try { validateUrl(next); } catch (err) { return rejectCommand(err.message); }
       // A blank local selection cannot prove the bot received the last clear.
       // Reassert an explicit clear even after retries or a helper restart.
-      if (next && next === config.tournamentUrl) return pushStatus();
+      if (next && next === config.tournamentUrl) {
+        // Retry a failed atomic save without invalidating a good picture.
+        // The settings store still protects unreadable or damaged files.
+        if (storage.error) persist();
+        return pushStatus();
+      }
       invalidatePoll();
       delivery.discard();
       deliveryError = '';
@@ -631,39 +610,50 @@ function dispatch(name, value) {
 
 // ── Entry point ───────────────────────────────────────────────────────────────
 
-function log(msg) {
-  console.log(`[${new Date().toISOString()}] [octet] ${msg}`);
+async function acquireGuard() {
+  const guard = createServer(socket => socket.destroy());
+  await new Promise((resolve, reject) => {
+    guard.once('error', reject);
+    guard.listen({ port: profile.guardPort, host: '127.0.0.1', exclusive: true }, resolve);
+  });
+  guard.removeAllListeners('error');
+  guard.on('error', () => fatal('Lost the profile guard. Exiting.'));
 }
 
-function acquireGuard() {
-  return new Promise((res) => {
-    const guard = createServer();
-    guard.once('error', (err) => {
-      if (err.code === 'EADDRINUSE') {
-        log(`Another Octet sidecar is already running (guard port :${GUARD_PORT}) — exiting.`);
-        process.exit(0);
-      }
-      log(`guard port error: ${err.message} — continuing without the single-instance guard`);
-      res();
-    });
-    guard.listen(GUARD_PORT, '127.0.0.1', () => res());
-  });
+function fatal(reason) {
+  log(reason);
+  process.exit(1);
 }
 
 async function main() {
-  log(`Octet sidecar starting (config: ${CONFIG_PATH})`);
-  await acquireGuard();
-  await loadConfig();
+  log('Octet sidecar starting');
+  try { profile = await readProfile(CONFIG_PATH, process.env); }
+  catch { return fatal('Missing or invalid octet-profile.json or conflicting local ports.'); }
+  try { await acquireGuard(); }
+  catch (err) {
+    if (err.code === 'EADDRINUSE') {
+      log('Profile guard already in use. Check for a running helper.');
+      return;
+    }
+    return fatal('Could not acquire the profile guard. Exiting.');
+  }
+  config = await storage.load();
   connectSb();
-  if (config.autoStart && config.tournamentUrl) startPolling();
-  const shutdown = () => {
-    log('shutting down');
+  const shutdown = async () => {
+    if (closing) return;
+    closing = true;
+    log('Shutting down');
+    clearTimeout(sbReconnectTimer);
     invalidatePoll();
-    try { sbWs?.close(); } catch {}
+    delivery.disconnected();
+    sbWs?.terminate();
+    await storage.drain();
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }
 
-main();
+process.on('uncaughtException', () => fatal('Unexpected Octet error. Exiting.'));
+process.on('unhandledRejection', () => fatal('Unexpected Octet task failure. Exiting.'));
+main().catch(() => fatal('Octet failed to start. Exiting.'));

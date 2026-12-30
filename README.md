@@ -24,7 +24,7 @@ for bracket coverage, chat permissions and the off-air installation checklist.
 | `overlay/octet.html` + `formats/` | the scene (OBS Browser Source), one renderer per format |
 | `octet-shared/panel-core.js` | the SB WebSocket transport (raw WS, no CDN — works offline in OBS CEF) |
 | `octet-shared/control.html` | operator page: set URL, start/stop, format, flags |
-| `octet-sidecar.mjs` + `octet-delivery.mjs` | the Node poller — fetches start.gg, pushes `octet:update` |
+| `octet-sidecar.mjs` + `octet-delivery.mjs` + `octet-state.mjs` | the Node poller — fetches start.gg, pushes `octet:update` |
 | `platforms/` | data providers (`startgg` + stubs); [add one](docs/THEMING.md#3-add-a-provider) |
 | `actions/*.cs` | the three Streamer.bot C# actions |
 
@@ -58,8 +58,12 @@ optional launcher. Repeat after a dependency update with the helper stopped.
 1. **Choose the bot.** Record the instance name, ports and the exact folder
    each mapping serves. Back up existing settings. Use separate copies and
    private configuration for different profiles. Stop the previous helper
-   before changing bots. This build cannot detect a change of instance on the
-   same endpoint. Use one bot at a time.
+   before changing bots on a shared endpoint. Pick unique, nonempty instance
+   names. Copy `octet-profile.example.json` to `octet-profile.json` beside
+   `config.json`. Set `instanceName` to the exact name in Streamer.bot's
+   WebSocket greeting, `sbPort` to its WebSocket port and `guardPort` to an
+   unused local port (1024–65535) unique to this profile. A blank name or
+   conflicting ports prevent startup.
 2. **Check the servers.** Octet currently needs a loopback WebSocket endpoint
    (default `127.0.0.1:8080`) without authentication. Keep the endpoint local.
    If your existing server requires authentication, keep that protection in
@@ -95,6 +99,28 @@ optional launcher. Repeat after a dependency update with the helper stopped.
 | Control dock | `http://127.0.0.1:7474/octet-shared/control.html?sbport=8080` |
 
 ![control](docs/octet-control.png)
+
+## Private settings and recovery
+
+Keep each bot's helper, files, log, launcher and keys in its own folder.
+Only map the two browser folders. The helper checks the instance name on
+each connection before subscribing, resuming work or sending data. This
+prevents accidental profile mix-ups. Keep the server on trusted loopback
+with distinct names because the name check cannot authenticate a peer.
+
+- `OCTET_CONFIG` selects another settings path. Its directory also owns
+  `octet-profile.json` and `octet-sidecar.log`. The helper keeps one old log
+  as `octet-sidecar.log.1` when the active log reaches about 1 MiB.
+- Remove stale `SB_WS_URL`, `SB_WS_PORT` and `OCTET_GUARD_PORT` overrides.
+  Any overrides must agree with the profile. Only loopback WebSocket URLs
+  are accepted. Check the log before relaunching an apparently silent helper.
+- For temporary access, leave `startggApiKey` empty and set `STARTGG_API_KEY`
+  only in the helper's own environment. A key explicitly stored in the file
+  takes precedence. Environment keys are never copied into settings.
+- A missing configuration is seeded from `config.example.json`. If the file
+  is unreadable or invalid the dock reports in-memory use. Stop the helper,
+  back up and repair the original, then restart. A failed save keeps the
+  previous file. Correct the folder permissions and repeat the change.
 
 ## Formats
 
@@ -140,7 +166,7 @@ Keep URL, phase, interval and scheduling changes in the dock.
 | Port | Use |
 |---|---|
 | 8080 / 7474 | Streamer.bot WebSocket / HTTP (shared with other SB components) |
-| 7498 | sidecar single-instance guard (`OCTET_GUARD_PORT`) |
+| 7498 | example guard for one profile (`guardPort`) |
 | 7479 / 8086 / 7499 | verify mock HTTP / WS / guard (off-default, safe beside live SB) |
 
 ## Dev / verification

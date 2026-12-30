@@ -92,8 +92,8 @@ function landingHtml() {
 <h1>Octet &mdash; mock Streamer.bot</h1>
 <p>Open a page below as an OBS Browser Source (or in a tab), then hit
 <a href="/mock/fixture">/mock/fixture</a> to broadcast the sample Top-8 payload.
-Feed live data by running the sidecar against this mock:
-<code>set SB_WS_PORT=${WS_PORT}&amp;&amp; npm run sidecar</code></p>
+This scene-only demo uses sample data. The dock will report a missing helper.
+Keep your installed bot and private settings separate from this demo.</p>
 <ul>
   <li><a href="/octet-overlay/octet.html?sbport=${WS_PORT}" target="_blank">octet.html · scene (auto format)</a></li>
   <li><a href="/octet-overlay/octet.html?sbport=${WS_PORT}&amp;format=list" target="_blank">octet.html · forced list</a></li>

@@ -1,6 +1,6 @@
 {
   "name": "octet-topcut",
-  "version": "1.0.20",
+  "version": "1.0.22",
   "description": "Octet — a format-agnostic Top-8 / top-cut tournament scene for OBS, driven by Streamer.bot",
   "type": "module",
   "license": "MIT",
@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node mock-sb-server.mjs",
     "sidecar": "node octet-sidecar.mjs",
-    "verify": "node verify.mjs && node tools/mock.test.mjs && node tools/provider.test.mjs && node tools/commands.test.mjs && node tools/polling.test.mjs && node tools/delivery.test.mjs",
+    "verify": "node verify.mjs && node tools/mock.test.mjs && node tools/provider.test.mjs && node tools/commands.test.mjs && node tools/polling.test.mjs && node tools/delivery.test.mjs && node tools/state.test.mjs",
     "verify:render": "node verify-render.mjs",
     "shots": "node tools/shots.mjs",
     "verify:cs": "node tools/verify-cs.mjs"

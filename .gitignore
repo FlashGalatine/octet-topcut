@@ -1,5 +1,9 @@
 # Local config (start.gg API key, tournament URL) — copy config.example.json to config.json
 config.json
+octet-profile.json
+octet-sidecar.log
+octet-sidecar.log.1
+*.json.*.tmp
 
 node_modules/
 test-render*.png

@@ -112,6 +112,12 @@ With no URL, preferences are saved without sending a result. The dock receives
 `selectionPending` while a preference awaits data and `deliveryError` when
 a broadcast cannot be confirmed.
 
+On every connection, the sidecar waits for a `Hello` whose `info.name`
+matches the configured instance exactly. It subscribes to `general.Custom`
+only on a match and waits for a successful receipt before accepting messages.
+The latest unsent result remains private to the helper while it reconnects.
+A missing greeting or subscription response times out after five seconds.
+
 ## `octet:status` — sidecar → control (ephemeral)
 
 Rides `Octet Command` as the reserved command `__status` (value = the status
@@ -122,10 +128,14 @@ its own echo.
 { "type": "octet:status", "polling": true, "url": "…", "platform": "startgg",
   "format": "auto", "resolvedFormat": "bracket", "phaseName": "Top 8",
   "showFlags": true, "lastPollAt": "…", "nextPollAt": "…", "lastError": "", "intervalMs": 30000,
+  "deliveryError": "", "storageError": "", "selectionPending": false,
   "auto": { "enabled": true, "eventState": "upcoming",
     "startAt": "2026-08-01T00:00:00.000Z", "waitingUntil": "2026-08-01T00:00:00.000Z",
     "stopped": null } }
 ```
+
+`storageError` reports a read-only recovery or a failed settings save.
+It remains visible independently of a subsequent successful poll.
 
 The `auto` block describes the auto-scheduler (see `setAutoSchedule` above):
 `eventState`/`startAt` are what the last successful poll said about the event
