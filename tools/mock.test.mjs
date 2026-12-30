@@ -29,6 +29,30 @@ try {
     a.action('Octet Command', { commandId: 'demo', command: trigger, rawInput: raw });
     assert.deepEqual(await b.next(from, d => d.type === 'octet:command'), { type: 'octet:command', command, value });
   }
+  for (const name of ['start', 'stop', 'pollNow', 'status', 'setFormat', 'setFlags']) {
+    for (const alias of [name.toLowerCase(), name.toUpperCase()]) {
+      for (const args of [{ command: '!octet', commandId: 'test', rawInput: alias + ' on' },
+        { command: '!' + alias, commandId: 'test', rawInput: 'on' }, { rawInput: alias + '\ton' }]) {
+        const from = b.mark();
+        a.action('Octet Command', args);
+        assert.deepEqual(await b.next(from, d => d.type === 'octet:command'),
+          { type: 'octet:command', command: name, value: 'on' });
+      }
+    }
+  }
+  const before = b.mark();
+  for (const name of ['setUrl', 'SETPHASE', 'setinterval', 'setAutoSchedule', '__status', '__fake', 'unknown']) {
+    for (const args of [{ command: '!OCTET', commandId: 'test', rawInput: name + ' test' },
+      { command: '!' + name, commandId: 'test', rawInput: 'test' }, { rawInput: name + ' test' },
+      { command: '!' + name, rawInput: 'test' }]) {
+      const response = await receipt(a.action('Octet Command', args));
+      assert.equal(response.status, 'ok');
+    }
+  }
+  a.command('setUrl', 'trusted');
+  await b.next(before, d => d.command === 'setUrl' && d.value === 'trusted');
+  assert.deepEqual(b.events.slice(before), [{ type: 'octet:command', command: 'setUrl', value: 'trusted' }]);
+  console.log('PASS shared, dedicated and raw command allowlist and refused broadcasts');
   console.log('PASS queue receipts, unknown action, replay to all, invalid push, both chat paths');
 } finally {
   a.close(); b.close(); await stopChild(mock);

@@ -2,7 +2,7 @@
 
 Reviewed **29 December 2026** against [main at f26c484](https://github.com/FlashGalatine/octet-topcut/commit/f26c4841b7d014d6212ea437fe7910655272c6a2), package 1.0.6. The inventory and measurements below describe the original audit baseline.
 
-**Sprint 0.** The lock now selects `ws` 8.23.4. [Setup](../README.md#streamerbot-setup) covers the blocking queue, installation paths and chat restrictions. Both npm audits found zero issues after a clean install. The real queue checks and chat filter remain in Sprint 9. Use isolated tests while building the fixes. Neither Streamer.bot profile has Octet installed. Move the November plan’s live setup exercise to a controlled off-air rehearsal after the command, data and profile safeguards are ready. Keep chat disconnected until its permissions and command handling pass.
+**Sprint 0.** The lock now selects `ws` 8.23.4. [Setup](../README.md#streamerbot-setup) covers the blocking queue, installation paths and chat restrictions. Both npm audits found zero issues after a clean install. Sprint 9 completed the real queue checks after the command, data and profile safeguards were in place.
 
 The 18 November 2026 plan reviewed the same revision. It recorded 37 unresolved findings, including one deferred family decision. This review adds nine findings, OCT-76 through OCT-84. Each has one owning sprint below. Follow-up work in other sprints contributes to the same acceptance test.
 
@@ -57,21 +57,27 @@ Use one **blocking** action queue per installation for `Octet Command` and `Octe
 
 ## Sprint plan
 
-**Sprint 8 update.** The scene and dock share a loopback transport and validate replay before displaying it. Local tests cover edits, acknowledgements, disconnects, paging, recovery and local flag selectors. Production placement and adoption of any optional theme require a separate decision.
+**Sprint 9 completed with 1.0.31.** The operator approved the OBS layouts, automatic helper launch on each profile, separate tournament data, disabled chat and synthetic coverage for cases unavailable live. The Windows harness exercised the pasted actions, including the chat filter, quiet status probes, failed pushes and a missing dependency. No live chat commands or aliases were bound.
+
+Both Streamer.bot 1.0.7 installations passed off-air checks in turn. Each ran a dedicated blocking queue, served all 13 checked page assets, launched its own helper and rejected the wrong instance. Checked duplicate launch, restart, saved-state isolation, typed switches, polling, failed push recovery, reload, replay and clear. The optional NFC theme and the stock styling were verified in temporary OBS scenes. Both saved replays were empty at the end. The original scene and unrelated services were restored. No permanent source was added.
+
+The website route returned two completed double-elimination events. Each had a qualifying bracket and a Top 4. One final shared its round number with a played reset. The other event included an absent score and a negative score. Verified ordering, winners, scores, ties and both phases in both themes. Compact rows, paging and wider cards for shorter brackets resolved clipping. Full Top 8, round robin, the keyed route and active-event transitions used synthetic data. No live keyed, round-robin, ongoing-event or chat test is claimed.
+
+**Sprint 8 update.** The scene and dock share a loopback transport and validate replay before displaying it. Local tests cover edits, acknowledgements, disconnects, paging, recovery and local flag selectors. The operator approved the layouts. StreamKit carries the optional theme in a separate review. Permanent scene placement remains an operator choice.
 
 **Sprint 7 update.** Both simulated start.gg transports now reject incomplete responses, follow continuations and distinguish played points and known live states. The helper reports phase fallback and bounds the request count. Real query cost, labels, phase order and disqualifications still need provider evidence.
 
-**Sprint 6 update.** The helper now requires a private instance profile. Simulations cover a reused endpoint, pending results, a silent peer, duplicate launches, damaged settings and a failed file replacement. Confirm each selected bot’s name and startup behavior during rehearsal.
+**Sprint 6 update.** The helper now requires a private instance profile. Simulations cover a reused endpoint, pending results, a silent peer, duplicate launches, damaged settings and a failed file replacement. Both names and startup behaviors were verified in Sprint 9.
 
-**Sprint 5 update.** A changed URL now clears replay immediately. Both pages reject older results. The sidecar verifies broadcasts, retries the newest pending update and refreshes a stopped selection on demand. Windows action failure checks will be repeated in Sprint 9.
+**Sprint 5 update.** A changed URL now clears replay immediately. Both pages reject older results. The sidecar verifies broadcasts, retries the newest pending update and refreshes a stopped selection on demand. Sprint 9 repeated the action failure checks on Windows.
 
 **Sprint 4 update.** A selection change or Stop now cancels superseded work. Poll now preserves the recurring schedule. The local suite exercises both provider paths, delay, deadline, retry and event-switch cases.
 
-**Sprint 3 update.** The sidecar now enforces opt-in local fixtures, validates commands and stops on a cleared selection. The action-level chat filter and permission checks still belong to Sprint 9.
+**Sprint 3 update.** The sidecar now enforces opt-in local fixtures, validates commands and stops on a cleared selection. Sprint 9 verified the action-level filter locally. Chat remains disabled.
 
-**Sprint 2 update.** The dock builds text nodes and the bracket retains four losers rounds. Short tags now take priority over sponsor text. Verify the stock and optional themed presentations in OBS before first use.
+**Sprint 2 update.** The dock builds text nodes and the bracket retains four losers rounds. Short tags now take priority over sponsor text. Both presentations passed OBS review.
 
-**Sprint 1 update.** The test harness now confirms child readiness, waits for fresh status, exercises the local provider and compiles the action sources on Windows. Screenshot previews go to temporary storage. Real provider recordings remain pending.
+**Sprint 1 update.** The test harness now confirms child readiness, waits for fresh status, exercises the local provider and compiles the action sources on Windows. Screenshot previews go to temporary storage. Sprint 9 added private recordings of two completed events.
 
 Use this order for the PR stack. The main dependencies are the test harness before runtime fixes, poll ownership before delivery and provider work, and profile isolation before a two-bot rehearsal. Track unavailable recordings and live checks separately. Record them as pending until verified or explicitly waived.
 
@@ -231,7 +237,7 @@ Use a separate worktree and disposable configuration. The mock’s default `npm 
 
 ### Provider evidence
 
-With permission, capture one complete double-elimination Top 8 poll and one round-robin poll using a temporary environment credential. Keep raw replies private. Remove names, identifiers and credentials from any committed fixtures and verify the sanitized data preserves relationships and ties. Compare the normalized results with the source. Record the actual group query size, phase order, multi-group behavior, disqualification values, final labels and whether an unused reset appears. Supplement missing cases with explicitly synthetic fixtures. Do not claim provider validation from simulations.
+For future keyed verification, obtain permission and capture a complete double-elimination Top 8 poll and a round-robin poll using a temporary environment credential. Keep raw replies private. Remove names, identifiers and credentials from any committed fixtures and verify the sanitized data preserves relationships and ties. Compare the normalized results with the source. Record the actual group query size, phase order, multi-group behavior, disqualification values, final labels and whether an unused reset appears. Supplement missing cases with explicitly synthetic fixtures. Do not claim provider validation from simulations.
 
 ### Off-air checklist for each selected profile
 

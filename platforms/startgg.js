@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { readPages, validId, incomplete, requestBudget } from './startgg-pages.js';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,10 +15,10 @@ import { bounded } from './deadline.js';
 // Tally's roster importer):
 //   • Official Developer API (preferred when `startggApiKey` is set):
 //       POST https://api.start.gg/gql/alpha   with Authorization: Bearer <token>
-//   • Public proxy (keyless fallback):
+//   • Website's undocumented endpoint (keyless fallback):
 //       POST https://www.start.gg/api/-/gql   (array-wrapped body; enforces a
-//       `client-version` header, self-heals once on HTTP 400). Verified to serve
-//       standings + bracket sets + country flags without a token.
+//       `client-version` header, retries a version change once on HTTP 400).
+//       Availability and accepted queries can change without notice.
 //
 // Set/phase `state` mapping (start.gg ActivityState): 3 = completed,
 // 2 = in progress, else upcoming. Both URL shapes are accepted:
@@ -26,6 +27,7 @@ import { bounded } from './deadline.js';
 
 import { flagEmojiForCountry } from './country-codes.js';
 
+const USER_AGENT = 'Octet/' + createRequire(import.meta.url)('../package.json').version;
 const PUBLIC_ENDPOINT = 'https://www.start.gg/api/-/gql';
 const API_ENDPOINT = 'https://api.start.gg/gql/alpha';
 const DEFAULT_CLIENT_VERSION = '20';
@@ -563,7 +565,7 @@ async function gqlOfficialApi({ operationName, query, variables, apiKey, signal,
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       'Authorization': `Bearer ${apiKey}`,
-      'User-Agent': 'Octet/0.1',
+      'User-Agent': USER_AGENT,
     },
     body: JSON.stringify({ operationName, variables, query }),
   }, signal, yieldAt);
@@ -585,7 +587,7 @@ async function gqlPublicProxy({ operationName, query, variables, signal, yieldAt
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
-        'User-Agent': 'Octet/0.1',
+        'User-Agent': USER_AGENT,
         'client-version': cachedClientVersion,
         'x-web-source': 'gg-web-gql-client',
         'apollo-client-id': 'smashgg-legacy',

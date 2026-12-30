@@ -112,6 +112,7 @@ export function createDelivery(send, diagnostic) {
       }
       drain();
     },
+    get awaitingResult() { return !!pending || !!(active?.payload && !active.obsolete); },
     get exhausted() { return attempts > 3; },
   };
 }

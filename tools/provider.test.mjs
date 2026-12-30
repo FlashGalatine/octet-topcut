@@ -27,6 +27,7 @@ try {
   await import('./local-fetch.cjs');
   for (const startggApiKey of [null, 'synthetic']) {
     const load = () => startgg.fetchTopCut('test/cup', { startggApiKey }, 'https://www.start.gg/tournament/test/event/cup');
+    api.agents.clear();
     mode = 'bracket';
     const at = api.calls.length;
     const result = await load();
@@ -39,6 +40,8 @@ try {
     assert.equal(grid.groups[0].standings[0].wins, 3);
     mode = 'error';
     await assert.rejects(load, /rate limit|429/i);
+    const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url)));
+    assert.deepEqual([...api.agents], ['Octet/' + pkg.version]);
   }
   console.log('PASS loopback provider, both transports, slug, pages, groups and rate limit');
 } finally {

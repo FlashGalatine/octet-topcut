@@ -34,8 +34,9 @@ export function localLog(configPath) {
 
 export async function readProfile(configPath, env) {
   const path = join(dirname(configPath), 'octet-profile.json');
-  const { instanceName, guardPort, sbPort } = JSON.parse(await readFile(path, 'utf8'));
+  const { instanceName, guardPort, sbPort, exitOnMismatch = false, allowEnvKey = true } = JSON.parse(await readFile(path, 'utf8'));
   if (typeof instanceName !== 'string' || !instanceName.trim() || !port(guardPort) || guardPort < 1024 ||
+      typeof exitOnMismatch !== 'boolean' || typeof allowEnvKey !== 'boolean' ||
       (sbPort !== undefined && !port(sbPort)) ||
       (env.OCTET_GUARD_PORT !== undefined && env.OCTET_GUARD_PORT !== String(guardPort))) {
     throw new Error('Invalid Octet profile');
@@ -48,7 +49,7 @@ export async function readProfile(configPath, env) {
       target.username || target.password || target.search || target.hash || target.pathname !== '/' ||
       !port(actual) || guardPort === actual || (sbPort !== undefined && actual !== sbPort) ||
       (env.SB_WS_PORT !== undefined && actual !== Number(configured))) throw new Error('Conflicting endpoint');
-  return { instanceName, guardPort, endpoint: target.href };
+  return { instanceName, guardPort, endpoint: target.href, exitOnMismatch, allowEnvKey };
 }
 
 function parse(text) {

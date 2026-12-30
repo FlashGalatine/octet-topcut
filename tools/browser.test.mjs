@@ -312,6 +312,62 @@ export async function verifyLayouts({ page, dock, push, check }) {
         JSON.stringify(result));
     }
   }
+  // A qualifying phase can finish before the winners/losers finals, leaving
+  // four matches in both bands. Every retained match must fit on a page.
+  for (const depth of [4, 9]) {
+    const model = topEight();
+    const sample = model.sets[0];
+    model.sets = [2, 3, -4, -5, -6].flatMap(round =>
+      Array.from({ length: Math.abs(round) === 2 || round === -4 ? depth : 2 }, (_, i) => ({
+        ...sample, id: round + ':' + i, round, roundText: (round > 0 ? 'Winners' : 'Losers') + ' Round ' + Math.abs(round),
+        p1: { ...sample.p1, name: 'Seed ' + round + '-' + i },
+      })));
+    const result = await page.evaluate(async detail => {
+      window.dispatchEvent(new CustomEvent('octet:update', { detail }));
+      await document.fonts.ready;
+      const pages = [...document.querySelectorAll('.oc-bracket')];
+      const seen = new Set();
+      let fits = true;
+      const single = pages.filter(p => !p.hidden).length === 1;
+      for (const part of pages) {
+        for (const page of pages) page.hidden = part !== page;
+        for (const el of [part, ...part.querySelectorAll('.oc-set,.oc-score,.oc-tag'), document.querySelector('.oc-page-count')].filter(Boolean)) {
+          const b = el.getBoundingClientRect();
+          if (b.left < 0 || b.right > innerWidth || b.bottom > innerHeight || b.top < 0 || !b.width || !b.height) fits = false;
+        }
+        for (const el of part.querySelectorAll('.oc-set')) seen.add(el.querySelector('.oc-tag').textContent);
+      }
+      return { count: seen.size, fits, single, pages: pages.length };
+    }, model);
+    check('qualifier bands with ' + depth + ' matches per column fit and rotate without losing a match',
+      result.fits && result.single && result.count === model.sets.length && result.pages === Math.ceil(depth / 4),
+      JSON.stringify(result));
+  }
+  const tied = topEight({ reset: true });
+  const reset = tied.sets.pop();
+  reset.round = tied.sets.at(-1).round;
+  tied.sets.unshift(reset);
+  await page.evaluate(detail => window.dispatchEvent(new CustomEvent('octet:update', { detail })), tied);
+  check('final precedes a reset returned first with the same round number',
+    (await page.locator('.oc-grandfinal .oc-col-sets').evaluate(el =>
+      [...el.children].map(item => item.classList.contains('oc-set') ? 'set' : item.textContent).join('/'))) === 'set/Reset/set');
+
+  const small = topEight({ reset: true });
+  small.sets = small.sets.filter(s => s.round >= 2 || s.round <= -3);
+  small.sets[0].p1.name = 'Team | MorningGlory';
+  small.sets[0].p2.name = 'MidnightAstronauts';
+  const legible = await page.evaluate(detail => {
+    const draw = () => window.dispatchEvent(new CustomEvent('octet:update', { detail }));
+    draw();
+    const fits = [...document.querySelectorAll('.oc-tag,.oc-set')].every(el =>
+      el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth);
+    document.documentElement.style.setProperty('--octet-set-w', '315px');
+    const custom = document.querySelector('.oc-set').getBoundingClientRect().width === 315;
+    document.documentElement.style.removeProperty('--octet-set-w');
+    return custom && fits;
+  }, small);
+  check('shorter brackets have room for long player tags and respect explicit widths', legible);
+
   for (const format of ['bracket', 'grid', 'list']) {
     for (const showFlags of [true, false]) {
       const model = format === 'grid' ? poolUpdate(2, 4, showFlags) : { ...topEight({ showFlags }), format };

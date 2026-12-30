@@ -248,22 +248,27 @@ function execute(name, args) {
     broadcast(customEvent(storedPayload || EMPTY_UPDATE));
     return;
   }
+  const allowed = ['start', 'stop', 'pollNow', 'status', 'setFormat', 'setFlags'];
+  const dock = ['setUrl', 'setPhase', 'setInterval', 'setAutoSchedule', '__status'];
+  const canonical = choices => choices.find(name => name.toLowerCase() === command.toLowerCase());
   let command = String(args.command ?? '').trim();
-  let value = String(args.value ?? '');
-  const raw = String(args.rawInput ?? '').trim();
-  const chat = String(args.commandId ?? '').trim();
+  let value = String(args.rawInput ?? '').trim();
+  const firstWord = () => {
+    const word = value.split(/\s+/, 1)[0];
+    value = value.slice(word.length).trim();
+    return word;
+  };
+  const chat = args.commandId != null || command.startsWith('!');
   if (chat || !command) {
-    const trigger = command.replace(/^!+/, '').toLowerCase();
-    if (!chat || trigger === 'octet') {
-      const space = raw.indexOf(' ');
-      command = space < 0 ? raw : raw.slice(0, space);
-      value = space < 0 ? '' : raw.slice(space + 1).trim();
-    } else {
-      command = trigger;
-      value = raw;
-    }
+    if (!command && !chat) command = firstWord();
+    command = command.replace(/^!/, '');
+    if (command.toLowerCase() === 'octet') command = firstWord();
+    command = canonical(allowed);
+    if (!command) return;
+  } else {
+    command = canonical(allowed) || canonical(dock) || 'unknown';
+    value = typeof args.value === 'boolean' ? (args.value ? 'True' : 'False') : String(args.value ?? '');
   }
-  if (!command) return;
   stats.commandCount++;
   broadcast(customEvent(JSON.stringify({ type: 'octet:command', command, value })));
 }

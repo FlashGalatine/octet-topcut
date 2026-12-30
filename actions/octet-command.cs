@@ -1,100 +1,90 @@
-// Streamer.bot "Octet Command" action — the relay from control surfaces to the
-// sidecar. SB WebSocket *clients* (the control page, Stream Deck plugins) cannot
-// broadcast to other clients directly, so they DoAction this and the C# side
-// re-broadcasts { type:"octet:command", command, value }, which the sidecar
-// consumes off General.Custom. The sidecar's ephemeral status also rides this
-// relay as the reserved command "__status" (the control page unwraps it).
+// Streamer.bot action "Octet Command". Paste into one Execute C# Code step.
+// Compile with the default references and put this and "Octet Push" in the
+// same blocking queue. Leave all triggers disabled until off-air validation.
 //
-// Call styles:
-//   • control.html — DoAction args { command:"setUrl", value:"https://..." }
-//   • Stream Deck  — Set Argument sub-actions before this one, same two args
-//   • Chat Command triggers — attach them directly, NO Set Argument needed.
-//     SB command triggers set their own `command` (the matched chat command,
-//     e.g. "!octet") + `commandId`; this action detects that and maps:
-//       "!octet <cmd> [value…]" → first word of rawInput = command, rest = value
-//     Any other chat command "!foo" relays as command "foo" with rawInput as value.
-//
-// Commands the sidecar understands (docs/PROTOCOL.md): setUrl, start, stop,
-// pollNow, setInterval, setFormat, setPhase, setFlags, status.
-//
-// Setup: add an action named EXACTLY "Octet Command" with a single
-// Core -> C# -> Execute C# Code sub-action holding everything below (COMPILE must
-// report success). Default reference set only — JSON is hand-written.
+// Explicit dock / Stream Deck arguments use command and value. They may set
+// the URL, interval, phase and schedule (setUrl, setInterval, setPhase,
+// setAutoSchedule). Only the helper sends __status with a serialized status.
+// Optional !octet <name> [value], dedicated !<name> [value] and raw input
+// accept start, stop, pollNow, status, setFormat or setFlags. Restrict every
+// chat command and alias to broadcaster and moderators in Streamer.bot.
 
 using System;
 using System.Text;
 
 public class CPHInline
 {
+    static readonly string[] ChatCommands = { "start", "stop", "pollNow", "status", "setFormat", "setFlags" };
+    static readonly string[] DockCommands = { "setUrl", "setInterval", "setPhase", "setAutoSchedule", "__status" };
+
+    static string Match(string[] choices, string name)
+    {
+        foreach (string candidate in choices)
+            if (String.Equals(candidate, name, StringComparison.OrdinalIgnoreCase)) return candidate;
+        return null;
+    }
+
+    static string FirstWord(ref string text)
+    {
+        int i = 0;
+        while (i < text.Length && !Char.IsWhiteSpace(text[i])) i++;
+        string word = text.Substring(0, i);
+        text = text.Substring(i).Trim();
+        return word;
+    }
+
     public bool Execute()
     {
         try
         {
-            string command = "";
-            string value = "";
-
-            string c, v, raw, cid;
+            string command, raw;
+            object id, supplied;
+            CPH.TryGetArg("command", out command);
             CPH.TryGetArg("rawInput", out raw);
-            raw = raw == null ? "" : raw.Trim();
-
-            // A chat Command trigger sets ITS OWN `command` argument (the matched
-            // chat command, e.g. "!octet") plus a `commandId` — which a control-page
-            // DoAction never carries. Without this branch the trigger's command
-            // shadows ours and the sidecar sees unknown "!octet".
-            if (CPH.TryGetArg("commandId", out cid) && !string.IsNullOrWhiteSpace(cid))
+            command = (command ?? "").Trim();
+            string value = (raw ?? "").Trim();
+            bool chat = CPH.TryGetArg("commandId", out id) || command.StartsWith("!");
+            if (chat || command.Length == 0)
             {
-                CPH.TryGetArg("command", out c);
-                string chatCmd = (c ?? "").Trim().TrimStart('!').ToLowerInvariant();
-                if (chatCmd == "octet")
+                // A trigger supplies the matched command, even when its value
+                // argument would otherwise shadow rawInput. Refuse unknown names
+                // and all reserved commands at this boundary.
+                if (command.Length == 0 && !chat) command = FirstWord(ref value);
+                if (command.StartsWith("!")) command = command.Substring(1);
+                if (String.Equals(command, "octet", StringComparison.OrdinalIgnoreCase))
+                    command = FirstWord(ref value);
+                command = Match(ChatCommands, command);
+                if (command == null)
                 {
-                    // "!octet setUrl https://..." → command=setUrl, value=the rest
-                    int sp = raw.IndexOf(' ');
-                    command = sp < 0 ? raw : raw.Substring(0, sp);
-                    value = sp < 0 ? "" : raw.Substring(sp + 1).Trim();
-                }
-                else
-                {
-                    // A dedicated chat command (e.g. "!pollnow"): the chat command IS
-                    // the sidecar command; anything typed after it rides as value.
-                    command = chatCmd;
-                    value = raw;
+                    CPH.LogWarn("[Octet Command] Refused unsupported chat or raw command.");
+                    return false;
                 }
             }
-            else if (CPH.TryGetArg("command", out c) && !string.IsNullOrWhiteSpace(c))
+            else
             {
-                // Control page / Stream Deck: explicit { command, value } args.
-                command = c.Trim();
-                if (CPH.TryGetArg("value", out v) && v != null) value = v;
-            }
-            else if (raw.Length > 0)
-            {
-                // Bare rawInput fallback (manual Set Argument setups).
-                int sp = raw.IndexOf(' ');
-                command = sp < 0 ? raw : raw.Substring(0, sp);
-                value = sp < 0 ? "" : raw.Substring(sp + 1).Trim();
-            }
-
-            if (string.IsNullOrWhiteSpace(command))
-            {
-                CPH.LogWarn("[Octet Command] no command argument — nothing to relay");
-                return false;
+                // Preserve typed Boolean false as a value. Unknown explicit
+                // names still reach the helper's dock diagnostic without being logged.
+                value = CPH.TryGetArg("value", out supplied)
+                    ? Convert.ToString(supplied, System.Globalization.CultureInfo.InvariantCulture) : "";
+                command = Match(ChatCommands, command) ?? Match(DockCommands, command) ?? "unknown";
             }
 
             string json = "{\"type\":\"octet:command\",\"command\":" + JsonStr(command)
                 + ",\"value\":" + JsonStr(value) + "}";
-            CPH.LogInfo("[Octet Command] " + command);
+            if (command != "status" && command != "__status") CPH.LogInfo("[Octet Command] " + command);
             CPH.WebsocketBroadcastJson(json);
             return true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            CPH.LogWarn("[Octet Command] ERROR: " + ex);
-            CPH.WebsocketBroadcastJson("{\"type\":\"octet:error\",\"message\":" + JsonStr(ex.Message) + "}");
+            CPH.LogWarn("[Octet Command] Could not relay the command.");
+            try { CPH.WebsocketBroadcastJson("{\"type\":\"octet:error\",\"message\":\"Octet Command failed\"}"); }
+            catch (Exception) { /* The broadcaster itself can be unavailable. */ }
             return false;
         }
     }
 
-    // Minimal, correct JSON string encoder (escapes quotes, backslashes, controls).
+    // Escape quotes, slashes and control characters in the command envelope.
     static string JsonStr(string s)
     {
         if (s == null) return "\"\"";

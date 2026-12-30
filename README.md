@@ -25,7 +25,7 @@ for bracket coverage, chat permissions and the off-air installation checklist.
 | `octet-shared/transport.js` + `panel-core.js` | the shared WebSocket client and scene relay (raw WS, no CDN — works offline in OBS CEF) |
 | `octet-shared/control.html` + `control.js` | operator controls for the event URL, polling, format and flags |
 | `octet-sidecar.mjs` + `octet-delivery.mjs` + `octet-state.mjs` | the Node poller — fetches start.gg, pushes `octet:update` |
-| `platforms/` | data providers (`startgg` + stubs); [add one](docs/THEMING.md#3-add-a-provider) |
+| `platforms/` | data providers (`startgg` + stubs); [add one](docs/THEMING.md#3-add-a-provider-a-new-data-source) |
 | `actions/*.cs` | the three Streamer.bot C# actions |
 
 Only runtime dependency anywhere is `ws`. Nothing from npm ships to the browser.
@@ -57,8 +57,8 @@ optional launcher. Repeat after a dependency update with the helper stopped.
 
 1. **Choose the bot.** Record the instance name, ports and the exact folder
    each mapping serves. Back up existing settings. Use separate copies and
-   private configuration for different profiles. Stop the previous helper
-   before changing bots on a shared endpoint. Pick unique, nonempty instance
+   private configuration for different profiles. Follow the profile switch
+   instructions below on a shared endpoint. Pick unique, nonempty instance
    names. Copy `octet-profile.example.json` to `octet-profile.json` beside
    `config.json`. Set `instanceName` to the exact name in Streamer.bot's
    WebSocket greeting, `sbPort` to its WebSocket port and `guardPort` to an
@@ -87,6 +87,9 @@ optional launcher. Repeat after a dependency update with the helper stopped.
    [octet-sidecar-start.cs](actions/octet-sidecar-start.cs) outside the
    blocking queue. Set `BUNDLE`, add the `System.dll` reference, compile
    and check startup manually before considering an automatic trigger.
+   The launcher checks the folder, helper modules, instance profile, installed
+   ws package and node.exe on PATH. Remove conflicting OCTET_CONFIG overrides.
+   A launch request still needs a matching greeting and a fresh dock status.
 6. **Check the pages.** Use the URLs below with your bot's ports. Confirm
    that the dock receives a fresh status. Test the scene in an off-air OBS
    Browser Source at 1920 × 1080. Check a known event and the replay after
@@ -110,6 +113,31 @@ reports a missing action, check its name and compilation. If it reports no
 sidecar response, check the helper log and profile.
 
 ![control](docs/octet-control.png)
+
+### Switching profiles on a shared endpoint
+
+For each profile choose a separate folder, guard and launcher. Enable the
+**Application Started** trigger only for **Octet Sidecar Start** after an
+off-air test. Starting the helper and starting a recurring tournament poll
+are separate choices. A blank URL and `autoStart: false` keep the helper idle
+until you use the dock. Leave chat unbound unless separately configured.
+
+Two optional Booleans in `octet-profile.json` control handoff.
+
+- `allowEnvKey` defaults to true. Set it to false on a shared machine to
+  ignore inherited `STARTGG_API_KEY` values for that bot. A key in the
+  profile's private config still takes precedence.
+- `exitOnMismatch` defaults to false. Set it to true with automatic launch
+  on both bots. A different named bot on the same endpoint then releases
+  an idle helper. An in-flight poll, a pending manual refresh or an
+  unconfirmed result keeps the old helper available for its owner. The
+  guard prevents duplicate helpers. New fetches wait for the correct bot.
+
+Switch off air. Wait for delivery, stop polling if desired, close the dock,
+exit the first bot completely, then start the other bot. For manual launch,
+stop the old helper after delivery and launch the new one yourself. Open
+the matching pinned dock and refresh its scene. Verify the instance,
+selection, schedule and replay before switching to Program.
 
 ## Private settings and recovery
 
@@ -145,7 +173,10 @@ with distinct names because the name check cannot authenticate a peer.
 with `?format=`, or globally from the control page / `config.json`. A source
 override can show only the data already fetched. Select a format in the dock
 to fetch its data. The grid splits long pools into eight-row cards. Extra
-pages rotate every ten seconds and display their position.
+pages rotate every ten seconds and display their position. A bracket shows
+the top cut of the selected phase. It never stitches earlier phases into the
+final one. Deep qualifying rounds use more compact rows. More than four
+sets in one retained round continue on numbered pages.
 
 ## Providers
 
@@ -153,7 +184,7 @@ pages rotate every ten seconds and display their position.
 or set `startggApiKey` for the official API — higher rate limits, private events).
 Octet targets the **final phase** (the top cut) automatically; override with
 `phaseName`. `roundone` / `tourneybot` are declared stubs; Challonge and Matcherino
-are planned drop-ins — see [docs/THEMING.md](docs/THEMING.md#3-add-a-provider).
+are planned drop-ins — see [docs/THEMING.md](docs/THEMING.md#3-add-a-provider-a-new-data-source).
 
 An unmatched phase falls back to the last returned phase. The dock receives
 both names and a warning. A missing or inconsistent page leaves the previous
@@ -180,12 +211,31 @@ refresh once and stay stopped. Stop cancels the current refresh and queued work.
 
 ## Chat commands (optional)
 
-**Leave chat disabled in this build.** The command action still lacks the
-planned chat filter. A public binding can let viewers change the tournament
-or stop the graphic. When the filter is available, restrict every command
-and alias to **the broadcaster and moderators only** in Streamer.bot.
-Verify that a viewer cannot trigger either the shared or dedicated commands.
-Keep URL, phase, interval and scheduling changes in the dock.
+**Leave chat unbound until you have tested permissions off air.** Restrict
+every trigger and alias in Streamer.bot to **the broadcaster and moderators**.
+The action filters command names. Streamer.bot controls who may run them.
+
+| Allowed name | Example | Effect |
+| --- | --- | --- |
+| `start` | `!octet start` | Start continuous polling |
+| `stop` | `!octet stop` | Stop continuous polling |
+| `pollNow` | `!octet pollNow` | Fetch once |
+| `status` | `!octet status` | Refresh the operator dock |
+| `setFormat` | `!octet setFormat grid` | Select auto, bracket, grid or list |
+| `setFlags` | `!octet setFlags off` | Set country flag visibility |
+
+Names are case-insensitive. A dedicated trigger such as `!pollNow` also
+works when explicitly configured. Other names, including `__status`, are
+refused in shared chat, dedicated chat and raw input. Use explicit dock or
+Stream Deck arguments for URL, phase, interval and scheduling changes.
+The action sends no public chat reply.
+
+**Upgrading the actions.** Back up the previous code and trigger settings.
+Recompile Octet Command and Octet Push together on the blocking queue. If
+using the optional launcher, set its private folder again and compile it
+separately. Keep triggers off during the test. Verify an allowed command,
+a refusal, a viewer denial, a manual start, a duplicate launch and a clean
+restart before enabling any approved triggers.
 
 ## Ports
 
@@ -215,8 +265,9 @@ to local JSON files in the repository. Keep this variable unset in production.
 Fixture and command errors are reported in the dock.
 
 The browser checks require an installed Edge, Chrome or Playwright Chromium.
-Inspect the printed screenshot folder for visual issues. The C# check compiles
-the launcher without starting it. Neither check exercises a live installation.
+Inspect the printed screenshot folder for visual issues. The C# harness compiles all three actions. It checks the launch parameters
+with process creation intercepted. Real Streamer.bot compilation, queue and
+permission checks require a separate off-air rehearsal.
 For a separate, opt-in live provider check use `node tools/live-check.mjs "<event-url>"`.
 
 ## Author & support

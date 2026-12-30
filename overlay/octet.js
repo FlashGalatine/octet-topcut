@@ -9,7 +9,7 @@ let current = 0;
 let pageKey = null;
 
 function showPage(root, index) {
-  const pages = root.querySelectorAll('.oc-grid-page');
+  const pages = root.querySelectorAll('.oc-grid-page, .oc-bracket-pages > .oc-bracket');
   current = pages.length ? index % pages.length : 0;
   pages.forEach((page, i) => { page.hidden = i !== current; });
   const count = root.querySelector('.oc-page-count');
@@ -44,7 +44,7 @@ function render(model) {
     previous.replaceWith(next);
     document.body.dataset.format = format;
 
-    // A fresh score in the same pool must not restart the rotation.
+    // A fresh score on the same page must not restart the rotation.
     if (!paged || key !== pageKey) {
       clearInterval(timer);
       timer = null;

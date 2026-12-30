@@ -89,7 +89,7 @@ export function render(stage, model) {
     // An unused reset sometimes remains as a placeholder after completion.
     return !(model.tournament?.state === 'completed' && /reset/i.test(s.roundText)
       && s.state === 'upcoming' && !s.winner && s.p1?.score == null && s.p2?.score == null);
-  }).sort((a, b) => a.round - b.round);
+  }).sort((a, b) => Number(/reset/i.test(a.roundText)) - Number(/reset/i.test(b.roundText)) || a.round - b.round);
 
   if (!winners.length && !losers.length && !grandFinal.length) {
     throw new Error('No displayable bracket match');
@@ -101,18 +101,29 @@ export function render(stage, model) {
   winners = keepLastRounds(winners, winnerRounds, false);
   losers = keepLastRounds(losers, 4, true);
 
-  const bracket = el('div', 'oc-bracket');
-
-  if (winners.length) {
-    bracket.appendChild(band('oc-winners', 'Winners', columnsByRound(winners, 'winners'), showFlags));
+  // Qualifying phases can stop before the finals, leaving more than two
+  // matches in BOTH bands. Keep the normal cut intact and page deep columns.
+  const win = columnsByRound(winners, 'winners');
+  const lose = columnsByRound(losers, 'losers');
+  const depth = cols => Math.max(0, ...cols.map(c => c.sets.length));
+  const pageCount = Math.max(1, Math.ceil(Math.max(depth(win), depth(lose)) / 4), Math.ceil(grandFinal.length / 2));
+  const container = pageCount > 1 ? el('div', 'oc-bracket-pages') : stage;
+  for (let index = 0; index < pageCount; index++) {
+    const portion = cols => cols.map(c => ({ ...c, sets: c.sets.slice(index * 4, index * 4 + 4) }))
+      .filter(c => c.sets.length);
+    const top = portion(win);
+    const lower = portion(lose);
+    const finals = grandFinal.slice(index * 2, index * 2 + 2);
+    const bracket = el('div', 'oc-bracket');
+    bracket.hidden = index > 0;
+    if (depth(top) + depth(lower) > 4) bracket.classList.add('oc-compact');
+    if (top.length) bracket.appendChild(band('oc-winners', 'Winners', top, showFlags));
+    if (finals.length) bracket.appendChild(band('oc-grandfinal', 'Grand Final', [{ label: '', sets: finals }], showFlags));
+    if (lower.length) bracket.appendChild(band('oc-losers', 'Losers', lower, showFlags));
+    container.appendChild(bracket);
   }
-  if (grandFinal.length) {
-    // Grand Final sets stack in one column under the band label (no per-round label).
-    bracket.appendChild(band('oc-grandfinal', 'Grand Final', [{ label: '', sets: grandFinal }], showFlags));
+  if (pageCount > 1) {
+    container.appendChild(el('div', 'oc-page-count', 'Page 1 / ' + pageCount));
+    stage.appendChild(container);
   }
-  if (losers.length) {
-    bracket.appendChild(band('oc-losers', 'Losers', columnsByRound(losers, 'losers'), showFlags));
-  }
-
-  stage.appendChild(bracket);
 }

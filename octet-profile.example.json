@@ -1,5 +1,7 @@
 {
   "instanceName": null,
   "guardPort": 7498,
-  "sbPort": 8080
+  "sbPort": 8080,
+  "allowEnvKey": true,
+  "exitOnMismatch": false
 }
