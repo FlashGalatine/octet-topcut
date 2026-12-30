@@ -12,10 +12,10 @@ if (!url || !['auto', 'bracket', 'grid', 'list'].includes(format)) { console.err
 
 const apiKey = process.env.STARTGG_API_KEY || null;
 const platform = detectPlatform(url);
-if (!platform) { console.error('Unrecognized tournament URL: ' + url); process.exit(1); }
+const id = platform?.implemented && platform.parseId(url);
+if (!id) { console.error('Enter a start.gg tournament or event URL'); process.exit(1); }
 
 try {
-  const id = platform.parseId(url);
   const model = await platform.fetchTopCut(id, { startggApiKey: apiKey, format, phaseName: process.env.OCTET_PHASE || null, showFlags: true }, url);
   console.log('provider    :', platform.name, apiKey ? '(developer API)' : '(undocumented website endpoint)');
   console.log('tournament  :', model.tournamentName);

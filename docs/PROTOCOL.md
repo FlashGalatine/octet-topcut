@@ -72,7 +72,9 @@ and a completed winner.
   Ties keep their rank. Names can contain a sponsor prefix such as `Team | Aster`.
   `showFlags` controls display. The flag data can still travel when hidden.
 - For `bracket`, positive and negative rounds identify the winners and
-  losers sides. Grand finals and played resets also use `roundText`.
+  losers sides. Each match needs a nonzero integer `round` unless
+  `roundText` identifies a grand final or reset. An unused reset alone
+  cannot complete a bracket. Pool matches do not need a bracket round.
   `winner` is 0 for undecided, 1 for `p1` or 2 for `p2`. A missing player
   displays as `TBD`. A null score displays blank.
 - `grid` uses group standings with wins and losses. `list` uses overall
@@ -82,10 +84,12 @@ and a completed winner.
 ### Ordering and delivery
 
 The helper timestamps a selection at startup and advances `selectedAt` for
-a **changed URL**. It immediately sends a new waiting update. For a chosen
-URL the tournament has an empty name and `upcoming` state. Clearing the URL
-sends a null tournament and stops polling. Reapplying the same URL keeps
-the current results.
+a **changed URL** or **explicit clear**. It immediately sends a new waiting
+update. For a chosen URL the tournament has an empty name and `upcoming`
+state. Clearing the URL
+sends a null tournament and stops polling. Repeat a clear to replace a stale
+saved replay after a failed delivery, even across a helper restart. Reapplying
+the same nonempty URL keeps the current results and retries a failed save.
 
 Each page [checks the update](../octet-shared/update-order.js) and compares
 `selectedAt` before `generatedAt`. After a timed selection, an older or
@@ -113,7 +117,7 @@ This example switches flags off.
 
 | Name | Input and effect |
 | --- | --- |
-| `setUrl` | Event or tournament URL. Blank clears the selection and replay. |
+| `setUrl` | A start.gg event or tournament URL. Blank clears the selection and replay, including repeated clears. |
 | `start` | Start recurring polling of the selected event and save `autoStart`. |
 | `stop` | Disarm recurring polling, cancel pending fetches and retain the picture. |
 | `pollNow` | Refresh once. Preserve recurring intent and scheduled waits subject to provider backoff. |
@@ -142,15 +146,25 @@ Only the helper should supply the reserved `__status` through explicit arguments
 **Launching the helper** and **starting an event** are independent. A saved
 `autoStart` resumes polling after the matching bot connects if the URL is set.
 A disconnect pauses new fetches. Duplicate requests coalesce. Network polls
-start at least two seconds apart. The whole poll, including retries and pages,
-has a 45-second limit. Each start.gg request, including reading its body,
-has a 10-second deadline. Rate-limit delays can postpone the next request.
+start at least two seconds apart. Each active poll has a 45-second limit.
+Each start.gg request, including reading its body, has a 10-second deadline.
+
+The local limit counts 72 requests per rolling minute, including retries.
+A grid can pause before its deadline or on the local limit and continue in
+a new poll. Only the current selection owns its in-memory pages. The helper
+rereads the event, checks its ID, state and selected phase, then verifies the
+group listing and opening standings and matches before publishing a resumed
+grid. Changed groups fail the refresh. Stop, a URL change, a phase or format
+command, and a restart discard progress. No partial update, completion or
+failed poll is reported during this wait. Provider `Retry-After` still applies.
 
 With `autoSchedule` on, a successful recurring poll for an upcoming event
 waits until the start time or 15 minutes, whichever is sooner. Without a
 usable future time the wait is the longer of five minutes and the configured
-interval. A completed result stops recurring work. Use `pollNow` for a later
-correction. With scheduling off, polling continues until stopped or cleared.
+interval. Editing the interval keeps the scheduled start check. A second
+`start` during an active recurring fetch adds no work. A completed result
+stops recurring work. Use `pollNow` for a later correction. With scheduling
+off, polling continues until stopped or cleared.
 
 ## `octet:status` inside `__status`
 
@@ -175,7 +189,7 @@ A full decoded status while waiting for the scheduled start looks like this.
   "phaseWarning": "", "selectionPending": false, "showFlags": true,
   "intervalMs": 30000,
   "lastPollAt": "2026-08-01T19:58:00.000Z",
-  "nextPollAt": "2026-08-01T20:00:00.000Z",
+  "nextPollAt": "2026-08-01T20:00:00.000Z", "continuingAt": null,
   "commandError": "", "deliveryError": "", "storageError": "", "lastError": "",
   "auto": {
     "enabled": true, "eventState": "upcoming",
@@ -188,6 +202,8 @@ A full decoded status while waiting for the scheduled start looks like this.
 - `statusAt` increases within the helper process, independently of result
   timestamps. The dock ignores older snapshots. `lastPollAt` includes failed
   attempts. `nextPollAt` is the next recurring timer or null.
+  `continuingAt` is the earliest scheduled resumption of an unfinished
+  fetch, including a one-shot refresh. It is null outside that wait.
 - `format` and `configuredPhase` record operator preferences. The `resolved`
   fields describe the fetched view. `phaseName` preserves compatibility.
   `phaseWarning` explains a fallback. `selectionPending` indicates a new
@@ -209,6 +225,9 @@ A full decoded status while waiting for the scheduled start looks like this.
 The dock reports action failures. The scene keeps its last complete picture.
 If the result was stored before the broadcast failed, a later sync can replay
 it. When the error broadcast also fails, check the action log and timeout.
+The dock clears a Push warning on the next accepted result. A fresh matching
+status confirms an unchanged URL or phase submission even after a disconnect.
+Further typing or Escape cancels that pending confirmation.
 The dock requests status every four seconds. A queued probe with no echo
 points to the action or queue. Two relayed probes without replies indicate
 a silent helper.
@@ -252,8 +271,9 @@ The event query asks for eight overall placements. Brackets page by 32 sets.
 The first pool query asks for three groups with 16 standings and 32 matches
 each. Continue the [group list](https://developer.start.gg/docs/examples/queries/phase-groups-in-phase/)
 and then each group's standings and [sets](https://developer.start.gg/docs/examples/queries/sets-in-phase-group/)
-independently. Stable totals and unique IDs are required. Repeated IDs update
-their original positions. A missing page, inconsistent count or refused query
+independently. Bracket pages must identify the selected event. Phase and
+group pages must identify their requested parent. Stable totals and unique
+IDs are required. Repeated IDs update their original positions. A missing page, inconsistent count or refused query
 fails the poll before replacing the picture or auto-stopping.
 
 Only explicit active states display as live. Missing and negative scores

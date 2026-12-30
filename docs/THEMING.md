@@ -118,8 +118,10 @@ and [TourneyBot](../platforms/tourneybot.js) are placeholders.
    Provider results use `tournamentName`. The sidecar creates the wire field
    `tournament.name`. Supply `startAt` as an ISO timestamp or null.
 2. Register in [platforms/index.js](../platforms/index.js). The first matching
-   provider wins. Check URL selection, phase overrides, rate limits, pagination,
-   credentials and sanitized diagnostics.
+   provider wins. Set `implemented: true` only when it can fetch results.
+   The helper rejects unimplemented adapters before changing a selection.
+   Check URL selection, phase overrides, rate limits, pagination, credentials
+   and sanitized diagnostics.
 3. Exercise the adapter with synthetic fixtures and a loopback provider.
    Check retained ties, missing scores and both pages. Keep credentials and
    real event responses private. A successful standalone fetch covers the

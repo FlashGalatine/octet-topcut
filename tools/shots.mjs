@@ -51,7 +51,7 @@ function reply({ operationName }) {
     return { id: set.id, round: set.round, fullRoundText: set.roundText, state: 3, slots,
       winnerId: slots[set.winner - 1].entrant.id };
   });
-  return { data: { event: { sets: connection(sets) } } };
+  return { data: { event: { id: model().id, sets: connection(sets) } } };
 }
 
 async function capture(browser, { wire, send }) {

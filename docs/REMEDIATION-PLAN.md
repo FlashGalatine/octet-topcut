@@ -57,7 +57,20 @@ Use one **blocking** action queue per installation for `Octet Command` and `Octe
 
 ## Sprint plan
 
-**Sprint 11 release verification.** The setup, protocol, provider guidance and styling examples now describe the delivered behavior. Checked the headers of all three actions and the package version on both provider routes. The verification suite parses the wire examples, exercises a command and a replay, and compares status fields with the running helper. Inspected four new synthetic previews before replacing the tracked images, including a connected dock with scheduling enabled.
+**Pre-merge review corrections.** The ten findings are covered by regressions
+on the affected branches. These checks use local processes, synthetic responses
+and saved event data. The earlier off-air observations apply to the builds
+listed below. Sprint 10 stays deferred.
+
+| Change | Regression coverage |
+| --- | --- |
+| Selection and recovery | Reject placeholder providers, retry a failed save with the same URL and repeat a failed clear before and after restart. Check the saved settings and a fresh viewer. |
+| Scheduling | Edit the interval during a scheduled start and check the actual wake time. Repeat Start during completion and verify that a later manual poll still works. |
+| Provider data | Reject incorrect or missing event IDs and unplaceable rounds. Keep the last good bracket and polling until a valid final arrives. |
+| Large grids | Complete 24 pools of 16 across request windows. Check every record, revalidate pools and cancel stale work. Preserve manual intent and provider backoff. |
+| Dock and mock | Reconcile submitted URLs and phases after interruption, preserve newer edits and test the subsequent clear. Keep the mock landing page limited to the scene demo. |
+
+**Sprint 11 release verification at 1.0.33.** The setup, protocol, provider guidance and styling examples now describe the delivered behavior. Checked the headers of all three actions and the package version on both provider routes. The verification suite parses the wire examples, exercises a command and a replay, and compares status fields with the running helper. Inspected four new synthetic previews before replacing the tracked images, including a connected dock with scheduling enabled.
 
 An extracted package passed the offline demo, both pinned page links against an isolated mock, production-only startup, disabled fixtures and the action setup checks. Both npm audits found zero vulnerabilities. The browser suite passed 88 checks and the Windows harness compiled all three actions. The two real installations and the limits of historical coverage are recorded below. Sprint 10 remains deferred across the family.
 
@@ -139,7 +152,7 @@ Use this order for the PR stack. The main dependencies are the test harness befo
 | Finding | Fix and acceptance test |
 | --- | --- |
 | OCT-15 · Medium | The [poll loop](https://github.com/FlashGalatine/octet-topcut/blob/f26c4841b7d014d6212ea437fe7910655272c6a2/octet-sidecar.mjs#L156-L285) can publish stale results and drop the next poll. Capture URL, phase, format and a generation per request. Invalidate outdated work on changes or Stop. Guard success, errors, timer cleanup and automatic completion. Coalesce pending requests and run the latest eligible one. |
-| OCT-61 · Medium | Bound each [provider request](../platforms/startgg.js), including body reads, to 10 seconds and the entire poll, including retries and pages, to 45 seconds. Cancel on timeout, report the failure and let queued work proceed. |
+| OCT-61 · Medium | Bound each [provider request](../platforms/startgg.js), including body reads, to 10 seconds and each active poll, including retries and pages, to 45 seconds. Cancel on timeout, report the failure and let queued work proceed. Large grids can pause between bounded polls without publishing partial results. |
 | OCT-68 · Low | Error backoff currently shortens long intervals. Honor the configured interval and provider retry delay, including `Retry-After`. Space rapid commands. Test a one-hour interval and a burst of ten changes in one second with at most two fetches for the burst. |
 | OCT-73 · Low | Poll now currently persists polling as enabled. Separate a single refresh from the recurring timer. Test stopped, waiting and active states, including a request made during a slow poll. |
 

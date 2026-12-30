@@ -119,6 +119,10 @@ confirmed value. A queue receipt alone cannot confirm success. If the dock
 reports a missing action, check its name and compilation. If it reports no
 sidecar response, check the helper log and profile.
 
+After a disconnect, wait for a fresh status. A matching URL or phase confirms
+your last submission. If you edited it again, the new draft remains in the
+field. A Push error concerns the result. It clears on a valid replay or update.
+
 ![Connected Octet test dock with polling active and Auto start/stop checked](docs/octet-control.png)
 
 *The sample dock is connected to a local mock and a real helper with synthetic
@@ -134,6 +138,8 @@ provider responses. The placeholder URL is for illustration.*
 3. **Stop** keeps the picture and cancels further polling. To remove the saved
    result, empty the URL and click **Set**. Reload the source and check that
    it is waiting. Each installation keeps its own `octet.payload` global.
+   If delivery failed, restore **Octet Push**, submit the blank URL again
+   and check a freshly opened source. This also works after a helper restart.
 
 ### Switching profiles on a shared endpoint
 
@@ -181,6 +187,8 @@ with distinct names because the name check cannot authenticate a peer.
   is unreadable or invalid the dock reports in-memory use. Stop the helper,
   back up and repair the original, then restart. A failed save keeps the
   previous file. Correct the folder permissions and repeat the change.
+  Resubmitting the same URL retries a failed save and keeps the current
+  picture. Confirm the warning clears before relying on a restart.
 
 ## Formats
 
@@ -204,7 +212,8 @@ Extra pages rotate every ten seconds.
 
 ## Providers
 
-**start.gg** is the only implemented provider. Prefer a specific event URL.
+**start.gg** is the only implemented provider. A Round.one or TourneyBot
+URL leaves your selection, replay and schedule intact. Prefer an event URL.
 For a tournament URL, Octet uses the sole event or a unique Street Fighter 6
 event. If the choice is ambiguous, paste the event URL.
 
@@ -218,8 +227,10 @@ event. If the choice is ambiguous, paste the event URL.
 The provider sends `Octet/<package version>` on either route. The helper picks
 the last phase in the response unless `phaseName` matches another one by name
 or substring, ignoring case. An unmatched phase falls back to the last
-returned phase. The dock receives both names and a warning. A missing or inconsistent page leaves the previous
-view intact. A grid uses overall standings only when the provider reports no
+returned phase. The dock receives both names and a warning. Missing pages,
+mismatched event IDs and matches without a usable bracket round leave the
+last good view intact. Labeled grand finals and resets can use their names.
+A grid uses overall standings only when the provider reports no
 groups. Octet leaves missing and negative scores blank and counts wins from
 completed matches with a matching winner.
 
@@ -228,6 +239,13 @@ limit. The helper permits up to 72 requests in a rolling minute, including
 retries, and observes provider backoff. Other tools using the same key share
 the [provider’s limits](https://developer.start.gg/docs/rate-limits/). Use a
 longer polling interval if the dock reports repeated limits.
+
+A large grid can take several minutes. The dock shows when the helper will
+continue. It keeps progress in memory and checks the event and pools again
+before showing the full draw. The previous picture stays visible during a
+refresh of the same selection. **Poll now** can finish across several windows
+without enabling recurring polling. **Stop**, a selection change or a helper
+restart discards unfinished work.
 
 ## Auto start/stop
 
@@ -238,7 +256,9 @@ the timing once polling is active.
 
 - An upcoming event sleeps until the next check, at most 15 minutes away for
   a future start time. Without a usable time the helper waits at least five
-  minutes or the configured interval, whichever is longer.
+  minutes or the configured interval, whichever is longer. Changing the
+  interval preserves a scheduled start check and provider cooldowns.
+- Repeated **Start polling** clicks during a fetch share that request.
 - A completed event stops recurring polling and keeps the final result on
   screen. Use **Poll now** for a correction. This does not enable polling.
 - For the same event a failed refresh leaves the previous picture in place.

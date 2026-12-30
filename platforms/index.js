@@ -3,6 +3,7 @@
 //
 //   name             — short id ("startgg")
 //   displayName      — human label
+//   implemented      — true when this adapter can load a selected event
 //   matches(input)   — returns true if this provider should handle the input
 //   parseId(input)   — returns a tournament identifier string, or null
 //   fetchTopCut(id, config, originalUrl) honors config.signal when present
