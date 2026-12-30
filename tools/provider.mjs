@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 // Each test supplies replies for real GraphQL envelopes on an ephemeral loopback port.
 export async function provider(reply) {
   const calls = [];
+  const agents = new Set();
   const server = createServer(async (req, res) => {
     try {
       let raw = '';
@@ -13,6 +14,7 @@ export async function provider(reply) {
       const web = Array.isArray(envelope);
       const request = web ? envelope[0] : envelope;
       calls.push(request);
+      agents.add(req.headers['user-agent']);
       const result = await reply(request, calls.length);
       const { status = 200, headers = {}, wait = 0, bodyWait = 0, data, errors } = result;
       if (wait) await delay(wait);
@@ -30,7 +32,7 @@ export async function provider(reply) {
   await once(server, 'listening');
   const endpoint = 'http://127.0.0.1:' + server.address().port;
   return {
-    calls, endpoint,
+    calls, agents, endpoint,
     async close() {
       const done = new Promise(resolve => server.close(resolve));
       server.closeAllConnections();
