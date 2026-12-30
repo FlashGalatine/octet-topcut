@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.24] — 2026-12-29
+
+### Sprint 7 · start.gg data integrity
+
+- Read bracket and pool pages in order, deduplicate IDs and verify totals. Refuse partial updates, including a broken final page. Limit nested requests and count retries in the request budget.
+- Distinguish genuine zero from absent points. Use explicit live states and matching winner IDs for results. Send the configured and selected phases and warn on fallback.
+- Replace the sidecar and the complete `platforms/` directory, including the new `startgg-pages.js`. Restart the helper. No action changes required.
+
 ## [1.0.22] — 2026-12-29
 
 ### Sprint 6 · One helper per profile
