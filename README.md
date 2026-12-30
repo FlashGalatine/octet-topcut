@@ -143,14 +143,22 @@ Keep URL, phase, interval and scheduling changes in the dock.
 
 ## Dev / verification
 
+Use `npm ci` in a development checkout. Close a manual mock before starting
+a suite. The tests check ownership of ports 7479, 8086 and 7499. They run
+with a private configuration and local provider responses.
+
 ```bash
-npm run verify            # offline: normalizers, format registry, providers,
-                          # HTTP maps, panel-core transport, sidecar E2E (ALL GREEN)
-npm i --no-save playwright-core
-npm run verify:render     # real-pixel Playwright test of all three formats + control
-npm run shots             # regenerate docs/*.png
-node tools/live-check.mjs "https://www.start.gg/tournament/<t>/event/<e>"   # live model dump
+npm run verify            # offline model, sidecar, mock and provider checks
+npm run verify:render     # real browser DOM, layout and control checks
+npm run verify:cs         # Windows .NET Framework 4.x compiler and CPH stand-in
+npm run shots             # four previews in a temporary folder
+npm run shots -- --write-docs  # explicitly replace the tracked screenshots
 ```
+
+The browser checks require an installed Edge, Chrome or Playwright Chromium.
+Inspect the printed screenshot folder for visual issues. The C# check compiles
+the launcher without starting it. Neither check exercises a live installation.
+For a separate, opt-in live provider check use `node tools/live-check.mjs "<event-url>"`.
 
 ## Author & support
 

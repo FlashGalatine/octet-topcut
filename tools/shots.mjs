@@ -1,12 +1,14 @@
-// Regenerate the committed docs/ screenshots (bracket, grid, list, control).
+// Preview screenshots in a temporary folder. Pass --write-docs to replace the tracked images (bracket, grid, list, control).
 // Same plumbing as verify-render, but crops to the scene and composites over a
 // dark backdrop so the shots read well on GitHub.
 //
-//   npm i --no-save playwright-core   (once)
+//   npm ci   (once)
 //   npm run shots
 
-import { spawn } from 'node:child_process';
-import { get as httpGet, request as httpRequest } from 'node:http';
+import { startMock, stopChild, assertAlive } from './test-kit.mjs';
+import { tmpdir } from 'node:os';
+import { mkdtemp } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { readFile, mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
@@ -14,24 +16,18 @@ import { join } from 'node:path';
 const HTTP_PORT = 7479;
 const WS_PORT = 8086;
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const DOCS = join(ROOT, 'docs');
+const DOCS = process.argv.includes('--write-docs') ? join(ROOT, 'docs') : await mkdtemp(join(tmpdir(), 'octet-shots-'));
 const OVERLAY = `http://127.0.0.1:${HTTP_PORT}/octet-overlay/octet.html?sbport=${WS_PORT}`;
 const CONTROL = `http://127.0.0.1:${HTTP_PORT}/octet-shared/control.html?sbport=${WS_PORT}`;
 const BACKDROP = 'html{background:radial-gradient(120% 120% at 20% 0%,#182033,#0a0d14)!important}';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function httpText(path) {
-  return new Promise((resolve) => {
-    httpGet({ host: '127.0.0.1', port: HTTP_PORT, path }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => resolve({ status: res.statusCode, body: b })); }).on('error', () => resolve({ status: 0 }));
-  });
-}
 function push(payload) {
-  return new Promise((resolve) => {
-    const req = httpRequest({ host: '127.0.0.1', port: HTTP_PORT, path: '/mock/push', method: 'POST', headers: { 'content-type': 'application/json' } }, (res) => { res.on('data', () => {}); res.on('end', resolve); });
-    req.on('error', resolve); req.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: '127.0.0.1', port: HTTP_PORT, path: '/mock/push', method: 'POST', headers: { 'content-type': 'application/json' } }, (res) => { res.on('data', () => {}); res.on('end', () => res.statusCode === 200 ? resolve() : reject(new Error('Push failed: ' + res.statusCode))); });
+    req.on('error', reject); req.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
   });
 }
-async function waitUntil(pred, ms = 6000, step = 100) { const end = Date.now() + ms; while (Date.now() < end) { if (await pred()) return true; await sleep(step); } return false; }
 
 function gridPayload() {
   const p = (name, pl, flag, w, l) => ({ placement: pl, name, flag, wins: w, losses: l });
@@ -56,15 +52,15 @@ async function shoot(page, path) {
 async function main() {
   let chromium;
   try { ({ chromium } = await import('playwright-core')); }
-  catch { console.error('playwright-core is not installed. Run:  npm i --no-save playwright-core'); process.exit(1); }
+  catch { console.error('playwright-core is not installed. Run:  npm ci'); process.exit(1); }
   await mkdir(DOCS, { recursive: true });
+  console.log('Output folder', DOCS);
 
-  const mock = spawn(process.execPath, ['mock-sb-server.mjs'], { cwd: ROOT, env: { ...process.env, SB_HTTP_PORT: String(HTTP_PORT), SB_WS_PORT: String(WS_PORT) }, stdio: 'ignore' });
-  await waitUntil(async () => (await httpText('/mock/stats')).status === 200, 5000);
+  const mock = await startMock();
 
   let browser = null;
   for (const channel of ['msedge', 'chrome', undefined]) { try { browser = await chromium.launch({ channel, headless: true }); break; } catch {} }
-  if (!browser) { console.error('No system Edge/Chrome/Chromium found.'); mock.kill(); process.exit(1); }
+  if (!browser) { console.error('No system Edge/Chrome/Chromium found.'); await stopChild(mock); process.exit(1); }
 
   try {
     const sample = await readFile(join(ROOT, 'platforms', 'fixtures', 'sample-update.json'), 'utf-8');
@@ -74,29 +70,30 @@ async function main() {
     await page.goto(OVERLAY, { waitUntil: 'load' });
     await page.waitForSelector('.fmt-bracket .oc-set', { timeout: 8000 });
     await shoot(page, join(DOCS, 'octet-bracket.png'));
-    console.log('  docs/octet-bracket.png');
+    console.log('  octet-bracket.png');
 
     await push({ ...JSON.parse(sample), format: 'list' });
     await page.waitForSelector('.fmt-list .oc-row', { timeout: 8000 });
     await shoot(page, join(DOCS, 'octet-list.png'));
-    console.log('  docs/octet-list.png');
+    console.log('  octet-list.png');
 
     await push(gridPayload());
     await page.waitForSelector('.fmt-grid .oc-pool', { timeout: 8000 });
     await shoot(page, join(DOCS, 'octet-grid.png'));
-    console.log('  docs/octet-grid.png');
+    console.log('  octet-grid.png');
 
     const cpage = await browser.newPage({ viewport: { width: 660, height: 920 } });
     await cpage.goto(CONTROL, { waitUntil: 'load' });
     await cpage.waitForSelector('#url', { timeout: 8000 });
     await sleep(300);
     await cpage.screenshot({ path: join(DOCS, 'octet-control.png') });
-    console.log('  docs/octet-control.png');
+    console.log('  octet-control.png');
 
     await page.close(); await cpage.close();
+    assertAlive();
   } finally {
     try { await browser.close(); } catch {}
-    try { mock.kill(); } catch {}
+    await stopChild(mock);
   }
   console.log('done.');
 }

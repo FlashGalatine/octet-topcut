@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.12] — 2026-12-29
+
+### Sprint 1 · Verification
+
+- Added queue and replay behavior to the mock, fresh command checks, local provider tests and Windows action checks. The launcher is compiled only.
+- Pinned Playwright Core for development. The suites refuse occupied ports and write preview screenshots outside the checkout. Use `npm ci` to refresh the development install.
+- No changes to installed components. The local checks do not establish live tournament or Streamer.bot behavior.
+
 ## [1.0.10] — 2026-12-29
 
 ### Sprint 0 · Installation readiness
