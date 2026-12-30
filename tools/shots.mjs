@@ -1,101 +1,108 @@
-// Preview screenshots in a temporary folder. Pass --write-docs to replace the tracked images (bracket, grid, list, control).
-// Same plumbing as verify-render, but crops to the scene and composites over a
-// dark backdrop so the shots read well on GitHub.
-//
-//   npm ci   (once)
-//   npm run shots
-
-import { startMock, stopChild, assertAlive } from './test-kit.mjs';
-import { tmpdir } from 'node:os';
+// Capture synthetic examples with the same isolated processes as the
+// verification suites. No streaming accounts or external provider requests.
 import { mkdtemp } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
-import { readFile, mkdir } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { chromium } from 'playwright-core';
+import { ROOT, HTTP_PORT, WS_PORT, assertAlive } from './test-kit.mjs';
+import { session } from './session.mjs';
+import { provider } from './provider.mjs';
+import { model, page as connection } from './provider-data.mjs';
+import { topEight } from './top-eight.mjs';
 
-const HTTP_PORT = 7479;
-const WS_PORT = 8086;
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DOCS = process.argv.includes('--write-docs') ? join(ROOT, 'docs') : await mkdtemp(join(tmpdir(), 'octet-shots-'));
-const OVERLAY = `http://127.0.0.1:${HTTP_PORT}/octet-overlay/octet.html?sbport=${WS_PORT}`;
-const CONTROL = `http://127.0.0.1:${HTTP_PORT}/octet-shared/control.html?sbport=${WS_PORT}`;
+const local = 'http://127.0.0.1:' + HTTP_PORT;
+const query = '?sbport=' + WS_PORT + '&instance=Octet%20test';
 const BACKDROP = 'html{background:radial-gradient(120% 120% at 20% 0%,#182033,#0a0d14)!important}';
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function push(payload) {
-  return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: '127.0.0.1', port: HTTP_PORT, path: '/mock/push', method: 'POST', headers: { 'content-type': 'application/json' } }, (res) => { res.on('data', () => {}); res.on('end', () => res.statusCode === 200 ? resolve() : reject(new Error('Push failed: ' + res.statusCode))); });
-    req.on('error', reject); req.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
-  });
-}
+const sample = topEight({ reset: true });
+const eventUrl = 'https://www.start.gg/tournament/sample/event/sf6';
 
 function gridPayload() {
-  const p = (name, pl, flag, w, l) => ({ placement: pl, name, flag, wins: w, losses: l });
+  const groups = ['A', 'B'].map((label, i) => ({
+    label,
+    standings: [0, 1, 2, 3].map(j => ({
+      ...sample.standings[j * 2 + i], placement: j + 1, wins: 3 - j, losses: j,
+    })),
+  }));
   return {
-    type: 'octet:update', tournament: { name: 'Wednesday Night Fights — Street Fighter 6', state: 'in_progress' },
-    format: 'grid', phaseName: 'Round Robin', bracketType: 'ROUND_ROBIN', showFlags: true, standings: [], sets: [],
-    groups: [
-      { label: 'A', standings: [p('Aria', 1, '🇺🇸', 3, 0), p('Basil', 2, '🇨🇦', 2, 1), p('Cedar', 3, null, 1, 2), p('Dahlia', 4, '🇵🇭', 0, 3)] },
-      { label: 'B', standings: [p('Ember', 1, '🇯🇵', 3, 0), p('Fern', 2, null, 2, 1), p('Grove', 3, '🇰🇷', 1, 2), p('Hazel', 4, null, 0, 3)] },
-    ],
+    type: 'octet:update', tournament: { ...sample.tournament, state: 'in_progress' },
+    format: 'grid', phaseName: 'Round Robin', bracketType: 'ROUND_ROBIN', showFlags: true,
+    standings: [], sets: [], groups,
   };
 }
 
-async function shoot(page, path) {
-  await page.addStyleTag({ content: BACKDROP });
-  const el = await page.$('.octet');
-  await sleep(150);
-  if (el) await el.screenshot({ path, scale: 'css' });
-  else await page.screenshot({ path });
-}
-
-async function main() {
-  let chromium;
-  try { ({ chromium } = await import('playwright-core')); }
-  catch { console.error('playwright-core is not installed. Run:  npm ci'); process.exit(1); }
-  await mkdir(DOCS, { recursive: true });
-  console.log('Output folder', DOCS);
-
-  const mock = await startMock();
-
-  let browser = null;
-  for (const channel of ['msedge', 'chrome', undefined]) { try { browser = await chromium.launch({ channel, headless: true }); break; } catch {} }
-  if (!browser) { console.error('No system Edge/Chrome/Chromium found.'); await stopChild(mock); process.exit(1); }
-
-  try {
-    const sample = await readFile(join(ROOT, 'platforms', 'fixtures', 'sample-update.json'), 'utf-8');
-    const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
-
-    await push(sample);
-    await page.goto(OVERLAY, { waitUntil: 'load' });
-    await page.waitForSelector('.fmt-bracket .oc-set', { timeout: 8000 });
-    await shoot(page, join(DOCS, 'octet-bracket.png'));
-    console.log('  octet-bracket.png');
-
-    await push({ ...JSON.parse(sample), format: 'list' });
-    await page.waitForSelector('.fmt-list .oc-row', { timeout: 8000 });
-    await shoot(page, join(DOCS, 'octet-list.png'));
-    console.log('  octet-list.png');
-
-    await push({ ...gridPayload(), generatedAt: new Date().toISOString() });
-    await page.waitForSelector('.fmt-grid .oc-pool', { timeout: 8000 });
-    await shoot(page, join(DOCS, 'octet-grid.png'));
-    console.log('  octet-grid.png');
-
-    const cpage = await browser.newPage({ viewport: { width: 660, height: 920 } });
-    await cpage.goto(CONTROL, { waitUntil: 'load' });
-    await cpage.waitForSelector('#url', { timeout: 8000 });
-    await sleep(300);
-    await cpage.screenshot({ path: join(DOCS, 'octet-control.png') });
-    console.log('  octet-control.png');
-
-    await page.close(); await cpage.close();
-    assertAlive();
-  } finally {
-    try { await browser.close(); } catch {}
-    await stopChild(mock);
+// Feed the actual poller the same entrants before the finals. The test
+// preload routes every fetch to an ephemeral loopback provider.
+function reply({ operationName }) {
+  const entrants = sample.standings.map(({ name, placement }, i) => ({ placement, entrant: { id: i + 1, name } }));
+  if (operationName === 'OctetEventPhases') {
+    const event = model({
+      name: sample.tournament.name, standings: connection(entrants),
+      phases: [{ id: 2, name: sample.phaseName, bracketType: sample.bracketType }],
+    });
+    return { data: { event } };
   }
-  console.log('done.');
+  if (operationName !== 'OctetPhaseSets') throw new Error('Unexpected operation');
+  const sets = sample.sets.slice(0, 8).map(set => {
+    const slots = [set.p1, set.p2].map(p => ({
+      entrant: entrants.find(row => row.entrant.name === p.name).entrant,
+      standing: { stats: { score: { value: p.score } } },
+    }));
+    return { id: set.id, round: set.round, fullRoundText: set.roundText, state: 3, slots,
+      winnerId: slots[set.winner - 1].entrant.id };
+  });
+  return { data: { event: { id: model().id, sets: connection(sets) } } };
 }
 
-main();
+async function capture(browser, { wire, send }) {
+  const scene = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+  await scene.goto(local + '/octet-overlay/octet.html' + query);
+  await scene.addStyleTag({ content: BACKDROP });
+  const views = [sample, { ...sample, format: 'list', sets: [] }, gridPayload()];
+  for (const view of views) {
+    const payload = { ...view, generatedAt: new Date().toISOString() };
+    const at = wire.mark();
+    wire.action('Octet Push', { octetPayload: JSON.stringify(payload) });
+    await wire.next(at, event => event.generatedAt === payload.generatedAt);
+    await scene.waitForFunction(stamp => window.__octetLast?.generatedAt === stamp, payload.generatedAt);
+    const root = scene.locator('#octet');
+    const [selector, count] = { bracket: ['.oc-set', 11], list: ['.oc-row', 8], grid: ['.oc-pool', 2] }[view.format];
+    await root.locator('.fmt-' + view.format + ' ' + selector).nth(count - 1).waitFor();
+    await scene.evaluate(() => document.fonts.ready);
+    const box = await root.boundingBox();
+    if (!box || box.x + box.width > 1920 || box.y + box.height > 1080) throw new Error('Scene exceeds the canvas');
+    await root.screenshot({ path: join(DOCS, 'octet-' + view.format + '.png'), scale: 'css' });
+  }
+  await scene.close();
+
+  await send('setUrl', eventUrl, s => s.url === eventUrl);
+  await send('start', undefined, s => s.polling && s.resolvedPhase === sample.phaseName && !s.lastError);
+  const cpage = await browser.newPage({ viewport: { width: 660, height: 920 } });
+  await cpage.goto(local + '/octet-shared/control.html' + query);
+  await cpage.waitForFunction(() =>
+    document.querySelector('#connection.online')?.textContent.includes('Octet test') &&
+    document.querySelector('#status .pill')?.textContent === 'POLLING' &&
+    document.getElementById('autosched').checked &&
+    document.getElementById('preview').textContent.includes('Sunday Invitational') &&
+    !document.getElementById('err').textContent, null, { timeout: 8000 });
+  await cpage.locator('#autosched').waitFor();
+  await cpage.locator('body').screenshot({ path: join(DOCS, 'octet-control.png') });
+  await cpage.close();
+  assertAlive();
+}
+
+async function launch() {
+  for (const channel of ['msedge', 'chrome', undefined]) {
+    try { return await chromium.launch({ channel, headless: true }); } catch {}
+  }
+  throw new Error('Install Edge, Chrome or Playwright Chromium to make screenshots.');
+}
+
+const api = await provider(reply);
+try {
+  const browser = await launch();
+  try {
+    await session(context => capture(browser, context), { api });
+  } finally { await browser.close(); }
+} finally { await api.close(); }
+console.log('Output folder', DOCS);

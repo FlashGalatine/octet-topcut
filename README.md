@@ -1,34 +1,33 @@
-# Octet — a live Top-8 / top-cut tournament scene for OBS, driven by Streamer.bot
+# Octet — a tournament overlay for OBS and Streamer.bot
 
-Octet is a single OBS browser source that shows a tournament's **final bracket
-(top cut)** and updates live as sets finish. It reads **start.gg** now (other
-services are drop-in). Two things make it flexible:
+Octet reads a start.gg event and shows its **top cut** in an OBS Browser Source.
+The operator dock controls the event, phase, polling, format and country flags.
+Use the automatic layout or choose a bracket, pool grid or standings list.
+The [theming guide](docs/THEMING.md) covers CSS and local artwork.
 
-- **Format-agnostic** — the same data renders as a **bracket tree**, a **grid**
-  (round-robin pools), or a **standings list**. Octet auto-picks from the
-  bracket type, or you force one.
-- **Theme-agnostic** — reskin it entirely in CSS to match your StreamKit; the JS
-  only sets text and classes. See [docs/THEMING.md](docs/THEMING.md).
+Try the [offline demo](#quick-start-offline-no-streamerbot) first.
+For a broadcast, follow [Streamer.bot setup](#streamerbot-setup) and the
+[off-air checklist](docs/REMEDIATION-PLAN.md#off-air-checklist-for-each-selected-profile).
 
-Before setting up a live event, review the [known issues and remediation plan](docs/REMEDIATION-PLAN.md)
-for bracket coverage, chat permissions and the off-air installation checklist.
+![Synthetic Top 8 showing all four losers rounds and a grand final reset](docs/octet-bracket.png)
 
-![bracket](docs/octet-bracket.png)
-
-<sub>Grid (round-robin) and list formats: [docs/octet-grid.png](docs/octet-grid.png) · [docs/octet-list.png](docs/octet-list.png)</sub>
+*Sunday Invitational is a fictional example. The same eight players appear in
+the [round-robin grid](docs/octet-grid.png) and [standings with ties](docs/octet-list.png).
+The screenshots use stock CSS over a dark backdrop. Windows may show country initials.*
 
 ## Pieces
 
 | Piece | What it is |
 |---|---|
 | `overlay/octet.html` + `formats/` | the scene (OBS Browser Source), one renderer per format |
-| `octet-shared/transport.js` + `panel-core.js` | the shared WebSocket client and scene relay (raw WS, no CDN — works offline in OBS CEF) |
+| `octet-shared/transport.js`, `update-order.js` and `panel-core.js` | local WebSocket client, update validation, replay ordering and scene relay |
 | `octet-shared/control.html` + `control.js` | operator controls for the event URL, polling, format and flags |
 | `octet-sidecar.mjs` + `octet-delivery.mjs` + `octet-state.mjs` | the Node poller — fetches start.gg, pushes `octet:update` |
-| `platforms/` | data providers (`startgg` + stubs); [add one](docs/THEMING.md#3-add-a-provider-a-new-data-source) |
+| `platforms/` | data providers (`startgg` + stubs). [Add a provider](docs/THEMING.md#3-add-a-provider-a-new-data-source) |
 | `actions/*.cs` | the three Streamer.bot C# actions |
 
-Only runtime dependency anywhere is `ws`. Nothing from npm ships to the browser.
+The helper needs Node and `ws`. The pages load their own local scripts. See the
+[wire protocol](docs/PROTOCOL.md) for commands, status, results and action errors.
 
 ## Quick start (offline, no Streamer.bot)
 
@@ -44,7 +43,9 @@ npm start
 ```
 
 Open <http://127.0.0.1:7479/> and click a scene link, then **/mock/fixture**
-to display sample data. No sidecar or streaming account is needed. Close this
+in the original tab to broadcast the bundled example. The mock uses a legacy
+sample with illustrative scores. It does not contact start.gg. The dock cannot
+show a helper status in this scene-only demo. Press Ctrl+C and close the
 terminal after the trial so its test settings do not carry over to a live run.
 
 ## Streamer.bot setup
@@ -53,24 +54,28 @@ Rehearse off air before first use. Keep chat and launch triggers disabled.
 Use a trusted local machine with Node ≥ 18, npm and Streamer.bot. Download a
 release ZIP or clone this repository. In the folder containing `package-lock.json`,
 run `npm ci --omit=dev` before starting the helper, including when using the
-optional launcher. Repeat after a dependency update with the helper stopped.
+optional launcher. The legacy `start-octet.bat` runs a full install if
+`node_modules` is missing. Use the locked install first. Repeat after a dependency update with the helper stopped.
 
 1. **Choose the bot.** Record the instance name, ports and the exact folder
    each mapping serves. Back up existing settings. Use separate copies and
-   private configuration for different profiles. Follow the profile switch
-   instructions below on a shared endpoint. Pick unique, nonempty instance
-   names. Copy `octet-profile.example.json` to `octet-profile.json` beside
+   private configuration for different profiles. On a shared endpoint, follow
+   the [switching instructions](#switching-profiles-on-a-shared-endpoint).
+   Pick unique, nonempty instance names. Copy `octet-profile.example.json` to `octet-profile.json` beside
    `config.json`. Set `instanceName` to the exact name in Streamer.bot's
    WebSocket greeting, `sbPort` to its WebSocket port and `guardPort` to an
    unused local port (1024–65535) unique to this profile. A blank name or
    conflicting ports prevent startup.
 2. **Check the servers.** Octet currently needs a loopback WebSocket endpoint
-   (default `127.0.0.1:8080`) without authentication. Keep the endpoint local.
+   (default `127.0.0.1:8080`) without authentication. Keep both servers local.
+   Other clients with WebSocket access can issue actions and read events,
+   including tournament URLs.
    If your existing server requires authentication, keep that protection in
    place and use the offline mock until Octet supports your setup.
-3. **Map the HTTP folders.** On the local HTTP server (default
+3. **Map only the HTTP folders.** On the local HTTP server (default
    `127.0.0.1:7474`), map `octet-overlay` to `overlay/` and `octet-shared` to
-   `octet-shared/` in the same copy. Both pages use the shared folder.
+   `octet-shared/` in the same copy. Never serve the bundle root, private
+   profile, config or logs. Both pages use the shared folder.
 4. **Create one blocking action queue.** Put both actions below in that same
    blocking queue. Overlapping runs on the Default queue can mix arguments.
    A successful `DoAction` reply confirms queueing only. Check the actual
@@ -85,13 +90,15 @@ optional launcher. Repeat after a dependency update with the helper stopped.
    Start with a blank tournament URL and `autoStart` off. Run `npm run sidecar`
    in a fresh terminal. For optional **Octet Sidecar Start**, use
    [octet-sidecar-start.cs](actions/octet-sidecar-start.cs) outside the
-   blocking queue. Set `BUNDLE`, add the `System.dll` reference, compile
-   and check startup manually before considering an automatic trigger.
+   blocking queue. Set `BUNDLE` to the absolute folder for this profile. Add `System.dll`
+   on the **References** tab and compile. Stop the manual helper before
+   testing the launcher off air. Check the guard and a fresh status.
    The launcher checks the folder, helper modules, instance profile, installed
-   ws package and node.exe on PATH. Remove conflicting OCTET_CONFIG overrides.
+   `ws` package and `node.exe` on `PATH`. Remove conflicting `OCTET_CONFIG` overrides.
    A launch request still needs a matching greeting and a fresh dock status.
 6. **Check the pages.** Use the URLs below with your bot's ports. Confirm
-   that the dock receives a fresh status. Test the scene in an off-air OBS
+   that the dock receives a fresh status. In OBS open **Docks** and add its
+   URL under **Custom Browser Docks**. Test the scene in an off-air OBS
    Browser Source at 1920 × 1080. Check a known event and the replay after
    refreshing the source. Verify the [off-air checklist](docs/REMEDIATION-PLAN.md#off-air-checklist-for-each-selected-profile)
    before putting a view on air.
@@ -112,7 +119,27 @@ confirmed value. A queue receipt alone cannot confirm success. If the dock
 reports a missing action, check its name and compilation. If it reports no
 sidecar response, check the helper log and profile.
 
-![control](docs/octet-control.png)
+After a disconnect, wait for a fresh status. A matching URL or phase confirms
+your last submission. If you edited it again, the new draft remains in the
+field. A Push error concerns the result. It clears on a valid replay or update.
+
+![Connected Octet test dock with polling active and Auto start/stop checked](docs/octet-control.png)
+
+*The sample dock is connected to a local mock and a real helper with synthetic
+provider responses. The placeholder URL is for illustration.*
+
+### Check a tournament
+
+1. Paste an event URL in the dock and click **Set**. A new URL immediately
+   replaces the previous event and its saved replay with a waiting view.
+2. Choose **Poll now** for one refresh or **Start polling** to keep updating.
+   Check the resolved phase, time of last poll, preview and actual scene.
+   Use **Apply** for a phase override. Clear the override to use the last phase.
+3. **Stop** keeps the picture and cancels further polling. To remove the saved
+   result, empty the URL and click **Set**. Reload the source and check that
+   it is waiting. Each installation keeps its own `octet.payload` global.
+   If delivery failed, restore **Octet Push**, submit the blank URL again
+   and check a freshly opened source. This also works after a helper restart.
 
 ### Switching profiles on a shared endpoint
 
@@ -154,41 +181,56 @@ with distinct names because the name check cannot authenticate a peer.
   Any overrides must agree with the profile. Only loopback WebSocket URLs
   are accepted. Check the log before relaunching an apparently silent helper.
 - For temporary access, leave `startggApiKey` empty and set `STARTGG_API_KEY`
-  only in the helper's own environment. A key explicitly stored in the file
-  takes precedence. Environment keys are never copied into settings.
+  only in the helper's own environment. This requires `allowEnvKey`
+  to be true. Environment keys are never copied into settings.
 - A missing configuration is seeded from `config.example.json`. If the file
   is unreadable or invalid the dock reports in-memory use. Stop the helper,
   back up and repair the original, then restart. A failed save keeps the
   previous file. Correct the folder permissions and repeat the change.
+  Resubmitting the same URL retries a failed save and keeps the current
+  picture. Confirm the warning clears before relying on a restart.
 
 ## Formats
 
 | Format | Shows | Auto-picked when |
 |---|---|---|
-| `bracket` | winners/losers/grand-final tree | phase is single/double elimination |
+| `bracket` | winners/losers/grand-final tree | single, double or elimination rounds |
 | `grid` | one table per round-robin pool (rank · W-L) | phase is round-robin / swiss |
-| `list` | ranked standings 1–8 (ties preserved) | anything else, or before the bracket starts |
+| `list` | up to eight ranked players with tied placements | other or missing phase type, or a bracket with no sets |
 
-`format:"auto"` (default) reads the final phase's bracket type. Override per-source
-with `?format=`, or globally from the control page / `config.json`. A source
-override can show only the data already fetched. Select a format in the dock
-to fetch its data. The grid splits long pools into eight-row cards. Extra
-pages rotate every ten seconds and display their position. A bracket shows
-the top cut of the selected phase. It never stitches earlier phases into the
-final one. Deep qualifying rounds use more compact rows. More than four
-sets in one retained round continue on numbered pages.
+`"format": "auto"` follows the selected phase. The sidecar fetches overall
+standings and the extra data needed for the requested view. Change the dock
+format to fetch a different data set. Appending `&format=list`, `&format=grid`
+or `&format=bracket` to the scene URL changes that page only. Without sets a
+bracket falls back to the list. Without groups a grid uses overall standings.
+
+The bracket shows the last rounds of one phase. It never stitches phases
+together. Smaller double-elimination brackets leave more room for tags.
+Dense qualifying rounds use compact rows. More than four sets in one retained
+round continue on numbered pages. Grids split long pools into eight-row cards.
+Extra pages rotate every ten seconds.
 
 ## Providers
 
-**start.gg** is implemented (event or tournament URL; keyless via the public proxy,
-or set `startggApiKey` for the official API — higher rate limits, private events).
-Octet targets the **final phase** (the top cut) automatically; override with
-`phaseName`. `roundone` / `tourneybot` are declared stubs; Challonge and Matcherino
-are planned drop-ins — see [docs/THEMING.md](docs/THEMING.md#3-add-a-provider-a-new-data-source).
+**start.gg** is the only implemented provider. A Round.one or TourneyBot
+URL leaves your selection, replay and schedule intact. Prefer an event URL.
+For a tournament URL, Octet uses the sole event or a unique Street Fighter 6
+event. If the choice is ambiguous, paste the event URL.
 
-An unmatched phase falls back to the last returned phase. The dock receives
-both names and a warning. A missing or inconsistent page leaves the previous
-view intact. A grid uses overall standings only when the provider reports no
+- **With a key**, Octet uses the [documented developer API](https://developer.start.gg/docs/authentication/)
+  at `https://api.start.gg/gql/alpha`. Set `startggApiKey` privately or use
+  the environment as described above. Access depends on the token.
+- **Without a key**, Octet uses the site's undocumented web endpoint
+  `https://www.start.gg/api/-/gql`. Its availability, behavior and limits can
+  change without notice. Test the event before going on air.
+
+The provider sends `Octet/<package version>` on either route. The helper picks
+the last phase in the response unless `phaseName` matches another one by name
+or substring, ignoring case. An unmatched phase falls back to the last
+returned phase. The dock receives both names and a warning. Missing pages,
+mismatched event IDs and matches without a usable bracket round leave the
+last good view intact. Labeled grand finals and resets can use their names.
+A grid uses overall standings only when the provider reports no
 groups. Octet leaves missing and negative scores blank and counts wins from
 completed matches with a matching winner.
 
@@ -198,16 +240,31 @@ retries, and observes provider backoff. Other tools using the same key share
 the [provider’s limits](https://developer.start.gg/docs/rate-limits/). Use a
 longer polling interval if the dock reports repeated limits.
 
+A large grid can take several minutes. The dock shows when the helper will
+continue. It keeps progress in memory and checks the event and pools again
+before showing the full draw. The previous picture stays visible during a
+refresh of the same selection. **Poll now** can finish across several windows
+without enabling recurring polling. **Stop**, a selection change or a helper
+restart discards unfinished work.
+
 ## Auto start/stop
 
-On by default (the checkbox next to the polling buttons; `autoSchedule` in
-`config.json`): start polling any time — before the event begins the sidecar
-just sleeps until the start.gg start time (re-checking every 5 minutes if there
-isn't one), and once the event completes it pushes the final top cut and stops
-polling by itself. The results stay on the overlay.
-Manage scheduling from the control dock. **Poll now** requests one refresh
-without changing continuous polling. After a final score correction you can
-refresh once and stay stopped. Stop cancels the current refresh and queued work. A different URL immediately clears the scene and its replay. An error on the same URL retains the last results. Format and phase changes fetch once even while stopped. A pending indicator in the dock means the selected view has not yet loaded.
+When configured, **Application Started** launches the helper. **Start polling** records recurring
+polling intent in `autoStart`. A selected event and a matching bot are required
+for recurring work. **Auto start/stop** (`autoSchedule`, on by default) controls
+the timing once polling is active.
+
+- An upcoming event sleeps until the next check, at most 15 minutes away for
+  a future start time. Without a usable time the helper waits at least five
+  minutes or the configured interval, whichever is longer. Changing the
+  interval preserves a scheduled start check and provider cooldowns.
+- Repeated **Start polling** clicks during a fetch share that request.
+- A completed event stops recurring polling and keeps the final result on
+  screen. Use **Poll now** for a correction. This does not enable polling.
+- For the same event a failed refresh leaves the previous picture in place.
+  A format or phase change requests fresh data even while stopped. The dock
+  shows when the selection is pending. A lost connection suspends new fetches
+  until the intended bot returns.
 
 ## Chat commands (optional)
 
@@ -243,12 +300,24 @@ restart before enabling any approved triggers.
 |---|---|
 | 8080 / 7474 | Streamer.bot WebSocket / HTTP (shared with other SB components) |
 | 7498 | example guard for one profile (`guardPort`) |
-| 7479 / 8086 / 7499 | verify mock HTTP / WS / guard (off-default, safe beside live SB) |
+| 7479 / 8086 / 7499 | isolated test HTTP / WebSocket / guard |
+
+## Updating an installation
+
+Stop polling off air and wait for delivery. Back up the private profile, config,
+actions and mappings. Stop the helper. Install the new lockfile with
+`npm ci --omit=dev`. Keep the sidecar, its sibling modules, `platforms/`, package
+metadata and both page folders from the same build. Preserve the private files.
+Check the [changelog](CHANGELOG.md) for changed actions. Restart the helper,
+reload the dock, refresh the OBS source and check replay before going on air.
+For rollback, restore the previous build, actions, paths and matching private
+files together. Verify the previous selection before showing it.
 
 ## Dev / verification
 
-Use `npm ci` in a development checkout. Close a manual mock before starting
-a suite. The tests check ownership of ports 7479, 8086 and 7499. They run
+Use `npm ci` in a development checkout. The release checks ran on Windows
+with Node 22.24.0 and npm 11.7.0. Close a manual mock before starting
+a suite. The tests check availability of ports 7479, 8086 and 7499. They run
 with a private configuration and local provider responses.
 
 ```bash
@@ -261,14 +330,20 @@ npm run shots -- --write-docs  # explicitly replace the tracked screenshots
 
 The test runner enables local fixtures only in its disposable child process.
 For an isolated manual test, `OCTET_ALLOW_STUB=1` permits `stub:` references
-to local JSON files in the repository. Keep this variable unset in production.
+such as `stub:platforms/fixtures/stub-result.json` for a normalized local
+result under the bundle. Linked or external files are rejected. Keep this
+variable unset in production.
 Fixture and command errors are reported in the dock.
 
 The browser checks require an installed Edge, Chrome or Playwright Chromium.
-Inspect the printed screenshot folder for visual issues. The C# harness compiles all three actions. It checks the launch parameters
+Inspect the four previews before replacing tracked images. The generator
+checks the connected mock dock, scheduling and a successful synthetic poll.
+The C# harness compiles all three actions. It checks the launch parameters
 with process creation intercepted. Real Streamer.bot compilation, queue and
 permission checks require a separate off-air rehearsal.
 For a separate, opt-in live provider check use `node tools/live-check.mjs "<event-url>"`.
+This command reads `STARTGG_API_KEY` directly from its own environment and
+prints results including player names. Keep that output private.
 
 ## Author & support
 
@@ -281,11 +356,8 @@ Built by **Ashe "Flash" Galatine**.
 
 ## Credits & license
 
-MIT — see [LICENSE](LICENSE). The start.gg client is adapted from the sibling
-[Zipper](https://github.com/FlashGalatine/zipper-ticker) ticker (same author, MIT); the
-panel-core transport and country-flag table come from
-[Tally](https://github.com/FlashGalatine/tally-scorebug) / StreamScoreboard. Sole runtime
-dependency is [ws](https://github.com/websockets/ws) (MIT); `playwright-core` is dev-only.
-See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Talks to tournament services over
-their public endpoints — respect each service's terms and keep the poll interval
-reasonable (floored at 15 s).
+Released under the [MIT license](LICENSE). The start.gg client is adapted from
+[Zipper](https://github.com/FlashGalatine/zipper-ticker). The scene relay and
+country table come from [Tally](https://github.com/FlashGalatine/tally-scorebug)
+and StreamScoreboard. See [third-party notices](THIRD_PARTY_NOTICES.md)
+for dependencies and provider terms.

@@ -1,21 +1,25 @@
 # Third-party notices
 
-Octet's runtime dependency:
+## Libraries
 
-- **ws** (https://github.com/websockets/ws) — MIT License. Used by the sidecar
-  and the verify suites to speak Streamer.bot's WebSocket protocol from Node.
+- [ws](https://github.com/websockets/ws) (MIT) is the only production npm dependency.
+  The sidecar and the local test tools use it for WebSocket communication.
+- [playwright-core](https://github.com/microsoft/playwright) (Apache-2.0) is a locked
+  development dependency. `npm ci` installs it for browser tests and screenshots.
+  `npm ci --omit=dev` excludes it from the production installation. Supply Edge,
+  Chrome or a compatible Chromium separately.
 
-Dev-only (installed with `--no-save`, never shipped):
+The country-to-flag table in [country-codes.js](platforms/country-codes.js)
+is adapted from the author's Tally / StreamScoreboard roster importer.
 
-- **playwright-core** (https://github.com/microsoft/playwright) — Apache-2.0.
-  Drives a system Chromium for `npm run verify:render` and `npm run shots`.
+## Tournament data
 
-Octet talks to third-party tournament services (start.gg now; Challonge,
-Matcherino and others are planned drop-in providers) over their public
-endpoints; no code from those services is bundled. Respect each service's
-terms — configure an API key (`startggApiKey`) where you have one, and keep the
-poll interval reasonable (Octet floors it at 15 seconds; start.gg's developer
-API allows 80 requests / 60 seconds per token).
+The [start.gg adapter](platforms/startgg.js) uses the [developer API](https://developer.start.gg/docs/authentication/)
+when a token is configured. Without a token it calls the site's undocumented
+web endpoint. That route may change or become unavailable. No start.gg code
+is bundled. Follow the service's terms and keep credentials and captures private.
 
-The country-name → flag-emoji table in `platforms/country-codes.js` is adapted
-from the roster importer in the author's Tally / StreamScoreboard projects.
+The [developer API limits](https://developer.start.gg/docs/rate-limits/) cover
+both request frequency and nested object counts. A single poll may need multiple
+requests. Octet enforces a local request budget and a minimum recurring interval
+of 15 seconds. Other clients may use the same upstream allowance.

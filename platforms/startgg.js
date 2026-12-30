@@ -28,7 +28,7 @@ import { bounded } from './deadline.js';
 import { flagEmojiForCountry } from './country-codes.js';
 
 const USER_AGENT = 'Octet/' + createRequire(import.meta.url)('../package.json').version;
-const PUBLIC_ENDPOINT = 'https://www.start.gg/api/-/gql';
+const WEBSITE_ENDPOINT = 'https://www.start.gg/api/-/gql';
 const API_ENDPOINT = 'https://api.start.gg/gql/alpha';
 const DEFAULT_CLIENT_VERSION = '20';
 const SETS_PAGE_SIZE = 32;
@@ -555,7 +555,7 @@ async function request(url, options, parent, yieldAt) {
 }
 
 async function gql(input) {
-  return input.apiKey ? gqlOfficialApi(input) : gqlPublicProxy(input);
+  return input.apiKey ? gqlOfficialApi(input) : gqlWebsite(input);
 }
 
 async function gqlOfficialApi({ operationName, query, variables, apiKey, signal, yieldAt }) {
@@ -580,9 +580,9 @@ async function gqlOfficialApi({ operationName, query, variables, apiKey, signal,
 
 let cachedClientVersion = DEFAULT_CLIENT_VERSION;
 
-async function gqlPublicProxy({ operationName, query, variables, signal, yieldAt }) {
+async function gqlWebsite({ operationName, query, variables, signal, yieldAt }) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await request(PUBLIC_ENDPOINT, {
+    const res = await request(WEBSITE_ENDPOINT, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -606,7 +606,7 @@ async function gqlPublicProxy({ operationName, query, variables, signal, yieldAt
           continue;
         }
       } catch { /* fall through to throw below */ }
-      throw new Error('start.gg 400: the public proxy may not allow this query. Check your API settings.');
+      throw new Error('start.gg website endpoint refused the query (HTTP 400). Check the event URL or configure the developer API.');
     }
     if (!res.ok) throw new Error(`start.gg ${res.status}`);
     const arr = JSON.parse(res.text);

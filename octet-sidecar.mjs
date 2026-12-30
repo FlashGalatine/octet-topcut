@@ -17,14 +17,13 @@
 // Commands: setUrl, start, stop, pollNow, setInterval, setFormat, setFlags,
 //           setPhase, setAutoSchedule, status.
 //
-// Auto-scheduling (config.autoSchedule, default ON): API calls are only spent
-// while the event is actually running. A poll that comes back `completed`
-// pushes the final payload and then stops polling; one that comes back
-// `upcoming` sleeps until the platform's advertised start time (slow re-check
-// when it has none) and resumes normal polling once the event goes live.
+// With autoSchedule on, recurring polls check upcoming events at a reduced
+// rate and stop on completion. Poll now requests one refresh independently.
+// autoStart records recurring intent. Application Started launches the helper.
 //
-// Config lives in ./config.json (gitignored; seeded from config.example.json on
-// first run). The start.gg key may also come from env STARTGG_API_KEY.
+// Configure octet-profile.json beside config.json. The latter is seeded from
+// config.example.json on first run. STARTGG_API_KEY is a fallback only when
+// the profile permits it. See README.md for profile switching and recovery.
 //
 // Test-only fixtures require OCTET_ALLOW_STUB=1 and local JSON inside the repo.
 //
@@ -208,7 +207,7 @@ function nextDelay() {
   return Math.max(base, backoff);
 }
 
-// Auto-scheduling: spend API calls only while the event is actually running.
+// Auto-scheduling reduces requests outside the event window.
 // completed → stop polling outright (the final payload just pushed stays on
 // screen); upcoming → sleep until the platform's start time (slow re-check when
 // it has none), so polling resumes by itself once the event goes live. Errors

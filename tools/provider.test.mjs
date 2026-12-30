@@ -10,6 +10,7 @@ const sets = await fixture('bracket-sets');
 const roundRobin = await fixture('roundrobin');
 let mode = 'bracket';
 const api = await provider(({ operationName, variables }) => {
+  if (mode === 'refused') return { status: 400, errors: [{ message: 'do not echo this' }] };
   if (mode === 'error') return { status: 429, headers: { 'retry-after': '2' } };
   if (operationName === 'OctetEventPhases') {
     return { wait: 15, data: { event: mode === 'grid' ? roundRobin.event : event } };
@@ -40,10 +41,14 @@ try {
     assert.equal(grid.groups[0].standings[0].wins, 3);
     mode = 'error';
     await assert.rejects(load, /rate limit|429/i);
+    mode = 'refused';
+    await assert.rejects(load, startggApiKey
+      ? /^Error: start\.gg API 400$/
+      : /^Error: start\.gg website endpoint refused the query \(HTTP 400\)\./);
     const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url)));
     assert.deepEqual([...api.agents], ['Octet/' + pkg.version]);
   }
-  console.log('PASS loopback provider, both transports, slug, pages, groups and rate limit');
+  console.log('PASS loopback provider, both transports, slug, pages, groups, rate limit and route-specific errors');
 } finally {
   await api.close();
 }
