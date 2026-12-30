@@ -141,6 +141,18 @@ Octet targets the **final phase** (the top cut) automatically; override with
 `phaseName`. `roundone` / `tourneybot` are declared stubs; Challonge and Matcherino
 are planned drop-ins — see [docs/THEMING.md](docs/THEMING.md#3-add-a-provider).
 
+An unmatched phase falls back to the last returned phase. The dock receives
+both names and a warning. A missing or inconsistent page leaves the previous
+view intact. A grid uses overall standings only when the provider reports no
+groups. Octet leaves missing and negative scores blank and counts wins from
+completed matches with a matching winner.
+
+Large phases can require multiple requests. Each connection has a 32-page
+limit. The helper permits up to 72 requests in a rolling minute, including
+retries, and observes provider backoff. Other tools using the same key share
+the [provider’s limits](https://developer.start.gg/docs/rate-limits/). Use a
+longer polling interval if the dock reports repeated limits.
+
 ## Auto start/stop
 
 On by default (the checkbox next to the polling buttons; `autoSchedule` in
