@@ -233,3 +233,32 @@ test('auto-start waits for an approved peer, including a missing greeting name',
     assert.equal(await readFile(path, 'utf8'), original);
   });
 });
+
+test('the same profile can restart cleanly with its own saved settings and guard', async () => {
+  await isolated(async ({ path, peer, run }) => {
+    const statuses = [];
+    await writeFile(path, JSON.stringify({ showFlags: true }));
+    peer.on('connection', socket => {
+      socket.on('message', raw => {
+        const m = JSON.parse(raw);
+        socket.send(JSON.stringify({ id: m.id, status: 'ok' }));
+        if (m.args?.command === '__status') statuses.push(JSON.parse(m.args.value));
+      });
+      socket.send(JSON.stringify({ request: 'Hello', info: { name: 'Alpha' } }));
+    });
+    const first = run();
+    await waitFor(() => statuses.length, 'initial status');
+    assert.equal(statuses[0].showFlags, true);
+    const only = [...peer.clients][0];
+    only.send(JSON.stringify({ event: { source: 'General', type: 'Custom' },
+      data: { type: 'octet:command', command: 'setFlags', value: false } }));
+    await waitFor(async () => JSON.parse(await readFile(path, 'utf8')).showFlags === false, 'saved flags');
+    await stopChild(first);
+    await waitFor(() => peer.clients.size === 0, 'release first connection');
+    statuses.length = 0;
+    run();
+    await waitFor(() => statuses.length, 'restart status');
+    assert.equal(peer.clients.size, 1);
+    assert.equal(statuses[0].showFlags, false);
+  });
+});

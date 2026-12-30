@@ -87,6 +87,9 @@ optional launcher. Repeat after a dependency update with the helper stopped.
    [octet-sidecar-start.cs](actions/octet-sidecar-start.cs) outside the
    blocking queue. Set `BUNDLE`, add the `System.dll` reference, compile
    and check startup manually before considering an automatic trigger.
+   The launcher checks the folder, helper modules, instance profile, installed
+   ws package and node.exe on PATH. Remove conflicting OCTET_CONFIG overrides.
+   A launch request still needs a matching greeting and a fresh dock status.
 6. **Check the pages.** Use the URLs below with your bot's ports. Confirm
    that the dock receives a fresh status. Test the scene in an off-air OBS
    Browser Source at 1920 × 1080. Check a known event and the replay after
@@ -180,12 +183,31 @@ refresh once and stay stopped. Stop cancels the current refresh and queued work.
 
 ## Chat commands (optional)
 
-**Leave chat disabled in this build.** The command action still lacks the
-planned chat filter. A public binding can let viewers change the tournament
-or stop the graphic. When the filter is available, restrict every command
-and alias to **the broadcaster and moderators only** in Streamer.bot.
-Verify that a viewer cannot trigger either the shared or dedicated commands.
-Keep URL, phase, interval and scheduling changes in the dock.
+**Leave chat unbound until you have tested permissions off air.** Restrict
+every trigger and alias in Streamer.bot to **the broadcaster and moderators**.
+The action filters command names. Streamer.bot controls who may run them.
+
+| Allowed name | Example | Effect |
+| --- | --- | --- |
+| `start` | `!octet start` | Start continuous polling |
+| `stop` | `!octet stop` | Stop continuous polling |
+| `pollNow` | `!octet pollNow` | Fetch once |
+| `status` | `!octet status` | Refresh the operator dock |
+| `setFormat` | `!octet setFormat grid` | Select auto, bracket, grid or list |
+| `setFlags` | `!octet setFlags off` | Set country flag visibility |
+
+Names are case-insensitive. A dedicated trigger such as `!pollNow` also
+works when explicitly configured. Other names, including `__status`, are
+refused in shared chat, dedicated chat and raw input. Use explicit dock or
+Stream Deck arguments for URL, phase, interval and scheduling changes.
+The action sends no public chat reply.
+
+**Upgrading the actions.** Back up the previous code and trigger settings.
+Recompile Octet Command and Octet Push together on the blocking queue. If
+using the optional launcher, set its private folder again and compile it
+separately. Keep triggers off during the test. Verify an allowed command,
+a refusal, a viewer denial, a manual start, a duplicate launch and a clean
+restart before enabling any approved triggers.
 
 ## Ports
 
@@ -215,8 +237,9 @@ to local JSON files in the repository. Keep this variable unset in production.
 Fixture and command errors are reported in the dock.
 
 The browser checks require an installed Edge, Chrome or Playwright Chromium.
-Inspect the printed screenshot folder for visual issues. The C# check compiles
-the launcher without starting it. Neither check exercises a live installation.
+Inspect the printed screenshot folder for visual issues. The C# harness compiles all three actions. It checks the launch parameters
+with process creation intercepted. Real Streamer.bot compilation, queue and
+permission checks require a separate off-air rehearsal.
 For a separate, opt-in live provider check use `node tools/live-check.mjs "<event-url>"`.
 
 ## Author & support

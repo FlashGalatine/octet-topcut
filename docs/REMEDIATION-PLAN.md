@@ -2,7 +2,7 @@
 
 Reviewed **29 December 2026** against [main at f26c484](https://github.com/FlashGalatine/octet-topcut/commit/f26c4841b7d014d6212ea437fe7910655272c6a2), package 1.0.6. The inventory and measurements below describe the original audit baseline.
 
-**Sprint 0.** The lock now selects `ws` 8.23.4. [Setup](../README.md#streamerbot-setup) covers the blocking queue, installation paths and chat restrictions. Both npm audits found zero issues after a clean install. The real queue checks and chat filter remain in Sprint 9. Use isolated tests while building the fixes. Neither Streamer.bot profile has Octet installed. Move the November plan’s live setup exercise to a controlled off-air rehearsal after the command, data and profile safeguards are ready. Keep chat disconnected until its permissions and command handling pass.
+**Sprint 0.** The lock now selects `ws` 8.23.4. [Setup](../README.md#streamerbot-setup) covers the blocking queue, installation paths and chat restrictions. Both npm audits found zero issues after a clean install. Real queue checks still belong to the Sprint 9 rehearsal. Use isolated tests while building the fixes. Neither Streamer.bot profile has Octet installed. Move the November plan’s live setup exercise to a controlled off-air rehearsal after the command, data and profile safeguards are ready. Keep chat disconnected until its permissions and command handling pass.
 
 The 18 November 2026 plan reviewed the same revision. It recorded 37 unresolved findings, including one deferred family decision. This review adds nine findings, OCT-76 through OCT-84. Each has one owning sprint below. Follow-up work in other sprints contributes to the same acceptance test.
 
@@ -56,6 +56,8 @@ All six decisions from 18 November still apply. They describe the target behavio
 Use one **blocking** action queue per installation for `Octet Command` and `Octet Push`. Keep the optional launcher outside it. Status stays on the command action. Earlier Tally tests on Streamer.bot 1.0.7 observed argument overlap in 25/25 Default-queue trials and 0/25 blocking-queue trials. Repeat this with Octet. A `DoAction` receipt confirms queueing only.
 
 ## Sprint plan
+
+**Sprint 9 update.** The action sources and Windows stand-in cover chat and raw-input restrictions, typed switches, quiet probes, replay errors and launcher setup. Installation, real queue behavior and trigger permissions are pending off-air operator approval. This sprint remains open.
 
 **Sprint 8 update.** The scene and dock share a loopback transport and validate replay before displaying it. Local tests cover edits, acknowledgements, disconnects, paging, recovery and local flag selectors. Production placement and adoption of any optional theme require a separate decision.
 

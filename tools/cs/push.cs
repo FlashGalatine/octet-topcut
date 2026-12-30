@@ -17,6 +17,13 @@ public class Demo
         a.CPH.input["octetPayload"]=next;
         if (a.Execute()) throw new System.Exception("accepted failed broadcast");
         if (!a.CPH.broadcast.Contains("octet:error")) throw new System.Exception("missing error");
+        if (a.CPH.broadcast.Contains("sensitive-fixture") ||
+            a.CPH.warnings[a.CPH.warnings.Count - 1].Contains("sensitive-fixture"))
+            throw new System.Exception("Exception text exposed");
+        a.CPH.input.Clear();
+        if (!a.Execute() || a.CPH.broadcast != next) throw new System.Exception("latest replay after failure");
+        a.CPH.alwaysReject = true;
+        if (a.Execute()) throw new System.Exception("unavailable broadcaster");
         System.Console.WriteLine("PASS");
     }
 }

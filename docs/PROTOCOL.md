@@ -60,7 +60,7 @@ paints on connect).
 }
 ```
 
-- **Empty** (nothing pushed yet / `Octet Push` with no arg): `tournament:null`,
+- **Empty** (a replay request with no saved value): `tournament:null`,
   `format:"list"`, `standings/sets/groups:[]`.
 - Names may carry a sponsor prefix (`"FLY | Punk"`); TBD slots are `"TBD"` with
   `score:null`.
@@ -80,7 +80,7 @@ after a process restart.
 ## `octet:command` — control → sidecar
 
 Relayed by `Octet Command`. The control page/Stream Deck send
-`{ command, value }`; chat command triggers are remapped by the C# (see below).
+`{ command, value }`. The action converts typed Boolean values to text for the helper.
 
 | command | value | effect |
 |---|---|---|
@@ -96,9 +96,13 @@ Relayed by `Octet Command`. The control page/Stream Deck send
 
 The sidecar normalizes command names without changing values. Invalid values
 and unknown commands produce a diagnostic while retaining the last settings.
-The command action distinguishes chat triggers by their `commandId`.
-Keep chat unbound until the action filter and broadcaster/moderator restrictions
-are in place.
+The command action recognizes a chat trigger by `commandId` or a leading
+`!`. Shared `!octet`, dedicated names and bare `rawInput` can relay only
+`start`, `stop`, `pollNow`, `status`, `setFormat` and `setFlags`. It normalizes
+case, refuses reserved names, logs one warning and emits no command on
+refusal. Set broadcaster and moderator permissions on every trigger and alias.
+Only trusted explicit arguments should carry `__status`. Routine probes and
+status replies stay out of the information log.
 
 A selection change cancels obsolete work. Stop also clears pending refreshes.
 Each provider request has a 10-second limit including the body. An entire poll,
@@ -159,8 +163,11 @@ itself, `null` otherwise.
 
 ## `octet:error`
 
-`{ "type": "octet:error", "message": "start.gg: event not found (…)" }` — surfaced
-in the dock. The scene retains its last complete view, including the header.
+The dock displays action failures such as
+`{ "type": "octet:error", "message": "Octet Push failed" }`.
+The scene retains its last complete view, including the header. A failed
+broadcast leaves the newly stored snapshot available for replay. When the
+error broadcast also fails, the local warning and receipt timeout remain.
 
 ## The normalized model (provider contract)
 

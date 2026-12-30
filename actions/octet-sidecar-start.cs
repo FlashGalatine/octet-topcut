@@ -1,59 +1,76 @@
-// Streamer.bot "Octet Sidecar Start" action (OPTIONAL) — launches the Octet
-// sidecar hidden, so SB can auto-start it. Without this you just double-click
-// start-octet.bat (or run `npm run sidecar`) once per session — but if the
-// sidecar isn't running, the control page's Start / Poll / Stop buttons do
-// nothing (the overlay still shows the last pushed state). This action removes
-// that footgun.
+// Optional Streamer.bot action "Octet Sidecar Start". Leave outside the
+// blocking queue used by the two Octet bus actions. Set BUNDLE to an absolute
+// path for this bot only, install Node 18+ and run npm ci --omit=dev there.
+// Configure octet-profile.json in that folder before starting.
 //
-// HOW TO USE (README.md has the full walkthrough):
-//   1. EDIT THE `BUNDLE` CONST BELOW to your Octet repo folder.
-//   2. Streamer.bot -> Actions -> add an action named "Octet Sidecar Start";
-//      sub-action Core -> C# -> Execute C# Code; paste everything below.
-//   3. THE REFERENCES STEP (required): compiling as-is fails with
-//        CS0246 'ProcessStartInfo' could not be found / CS0103 'Process' does not exist
-//      because Streamer.bot 1.0.4 does not reference System.dll by default. Fix: in
-//      the C# editor open the References tab (next to the Compiling Log) and add
-//      System.dll (browse to C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.dll
-//      if it wants a full path). Then Compile -> green.
-//   4. Optional: in the action's Triggers box search "start" and add your SB
-//      version's application-started trigger — SB then launches the sidecar on
-//      every start. No trigger? Run the action manually once per session.
-//
-// UseShellExecute = true is LOAD-BEARING: launching via the shell does NOT pass
-// SB's open listening sockets (WS :8080 / HTTP :7474) to the node child. With
-// false, an orphaned sidecar after an unclean SB exit keeps those ports bound
-// and SB cannot restart its servers until the child is killed.
-//
-// Running it twice is harmless: the sidecar binds a single-instance guard port
-// (:7498) — a second instance logs and exits. Requires node.exe on PATH (Node >= 18).
+// In the C# editor add System.dll on the References tab, then compile.
+// A typical 64-bit .NET Framework installation has it at
+// C:\Windows\Microsoft.NET\Framework64\v4.0.30319\System.dll.
+// Run manually off air first. Check octet-sidecar.log and a fresh dock status
+// before deciding whether to bind an application-start trigger.
 
 using System;
 using System.Diagnostics;
+using System.IO;
 
 public class CPHInline
 {
-    // EDIT ME — absolute path to the Octet repo folder (holds octet-sidecar.mjs).
-    const string BUNDLE = @"D:\StreamerGraphics\StreamerBotComponents\Octet";
+    const string BUNDLE = @"";
+
+    bool Fail(string reason)
+    {
+        CPH.LogWarn("[Octet Sidecar Start] " + reason);
+        return false;
+    }
+
+    static string FindNode()
+    {
+        string entries = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (string raw in entries.Split(Path.PathSeparator))
+        {
+            string folder = raw.Trim().Trim('"');
+            if (String.IsNullOrEmpty(folder) || !Path.IsPathRooted(folder)) continue;
+            string exe = Path.Combine(folder, "node.exe");
+            if (File.Exists(exe)) return exe;
+        }
+        return null;
+    }
 
     public bool Execute()
     {
         try
         {
+            if (String.IsNullOrWhiteSpace(BUNDLE) || !Path.IsPathRooted(BUNDLE) || Path.GetPathRoot(BUNDLE).Length < 3)
+                return Fail("Set BUNDLE to the absolute folder for this profile, then compile again.");
+            if (!Directory.Exists(BUNDLE)) return Fail("The configured folder is missing.");
+            foreach (string file in new[] { "octet-sidecar.mjs", "octet-delivery.mjs", "octet-state.mjs", "octet-profile.json" })
+                if (!File.Exists(Path.Combine(BUNDLE, file))) return Fail("Missing " + file + ".");
+            string ws = Path.Combine(BUNDLE, "node_modules", "ws");
+            foreach (string file in new[] { "package.json", "index.js", "wrapper.mjs" })
+                if (!File.Exists(Path.Combine(ws, file))) return Fail("Missing ws dependency. Run npm ci --omit=dev in the bundle.");
+
+            string config = Environment.GetEnvironmentVariable("OCTET_CONFIG");
+            if (!String.IsNullOrEmpty(config) && (!Path.IsPathRooted(config) ||
+                !String.Equals(Path.GetFullPath(config), Path.GetFullPath(Path.Combine(BUNDLE, "config.json")),
+                    StringComparison.OrdinalIgnoreCase)))
+                return Fail("Remove the conflicting OCTET_CONFIG override before starting.");
+            string node = FindNode();
+            if (node == null) return Fail("Cannot find node.exe on PATH. Install Node and restart Streamer.bot.");
+
             var psi = new ProcessStartInfo();
-            psi.FileName = "node";
+            psi.FileName = node;
             psi.Arguments = "octet-sidecar.mjs";
             psi.WorkingDirectory = BUNDLE;
-            psi.UseShellExecute = true; // do NOT inherit SB's listen sockets (see header)
+            // Shell launch avoids passing Streamer.bot server sockets to the child.
+            psi.UseShellExecute = true;
             psi.WindowStyle = ProcessWindowStyle.Hidden;
             Process.Start(psi);
-            CPH.LogInfo("[Octet Sidecar Start] launched node octet-sidecar.mjs in " + BUNDLE);
+            CPH.LogInfo("[Octet Sidecar Start] Launch requested. Check the profile log and dock.");
             return true;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            CPH.LogWarn("[Octet Sidecar Start] ERROR: " + ex.Message +
-                " — is node on PATH, and is BUNDLE set to the Octet folder?");
-            return false;
+            return Fail("Launch failed. Check the bundle, permissions and Node installation.");
         }
     }
 }
