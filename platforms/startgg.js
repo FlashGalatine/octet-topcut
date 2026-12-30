@@ -1,5 +1,7 @@
 import { createRequire } from 'node:module';
 import { readPages, validId, incomplete, requestBudget } from './startgg-pages.js';
+import { isDeepStrictEqual } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { bounded } from './deadline.js';
 
 // start.gg provider — resolves an event, picks its final phase (the "top cut"),
@@ -133,6 +135,7 @@ query OctetGroupSets($id: ID!, $page: Int!) {
 
 export const startgg = {
   name: 'startgg',
+  implemented: true,
   displayName: 'start.gg',
 
   matches(input) {
@@ -162,51 +165,81 @@ export const startgg = {
   },
 
   async fetchTopCut(displayId, config, originalUrl) {
-    const transport = { apiKey: config?.startggApiKey ?? null, signal: config?.signal };
-    const phaseOverride = config?.phaseName ?? null;
-    const formatPref = config?.format ?? 'auto';
-
-    let eventSlug = deriveEventSlug(originalUrl, displayId);
-    if (!eventSlug) {
-      const tournamentSlug = deriveTournamentSlug(originalUrl, displayId);
-      if (!tournamentSlug) {
-        throw new Error('start.gg: paste a tournament or event URL (e.g. https://www.start.gg/tournament/<t> or .../tournament/<t>/event/<e>)');
+    // Each helper generation owns one in-memory checkpoint. Standalone
+    // callers can await the same operation without managing a poll timer.
+    const progress = config?.startggProgress ?? {};
+    for (;;) {
+      try {
+        const result = await fetchSlice(displayId, config, originalUrl, progress);
+        delete progress.grid;
+        return result;
+      } catch (err) {
+        if (!err.resumeAt) delete progress.grid;
+        if (!err.resumeAt || config?.startggProgress) throw err;
+        await delay(Math.max(1, err.resumeAt - Date.now()), undefined, { signal: config?.signal });
       }
-      eventSlug = await resolveEventSlug(tournamentSlug, transport);
     }
-
-    // 1) Event, phases, overall standings.
-    const data = await gql({ operationName: 'OctetEventPhases', query: EVENT_PHASES_QUERY, variables: { slug: eventSlug }, ...transport });
-    const event = data?.event;
-    if (!event) throw new Error('start.gg: event not found (private, deleted, or wrong URL path)');
-
-    if (event.state == null || !Array.isArray(event.phases) ||
-        event.phases.some(p => !validId(p?.id) || typeof p.name !== 'string' || !p.name.trim()) ||
-        !Array.isArray(event.standings?.nodes) || !event.standings.nodes.every(validStanding)) incomplete('event data');
-    const phases = event.phases;
-    const targetPhase = pickTargetPhase(phases, phaseOverride);
-    const bracketType = targetPhase?.bracketType || null;
-    const format = resolveFormat(formatPref, bracketType, !!targetPhase);
-
-    // 2) Fetch only what the resolved format needs.
-    let sets = [];
-    let groups = [];
-    if (targetPhase && format === 'bracket') {
-      sets = await fetchPhaseSets(eventSlug, targetPhase.id, transport);
-      if (!sets.length && mapState(event.state) === 'completed') incomplete('completed bracket');
-    } else if (targetPhase && format === 'grid') {
-      groups = await fetchPhaseGroups(targetPhase.id, transport);
-    }
-
-    const out = normalizeStartggTopCut({ event, targetPhase, bracketType, format, sets, groups });
-    const requested = String(phaseOverride || '').trim().toLowerCase();
-    if (requested && !out.phaseName?.toLowerCase().includes(requested)) {
-      out.phaseWarning = targetPhase ? 'Requested phase not found. Showing the last phase.'
-        : 'Requested phase not found. No phases are available.';
-    }
-    return out;
   },
 };
+
+async function fetchSlice(displayId, config, originalUrl, progress) {
+  const yieldAt = Date.now() + 32000;
+  const transport = { apiKey: config?.startggApiKey ?? null, signal: config?.signal };
+  const phaseOverride = config?.phaseName ?? null;
+  const formatPref = config?.format ?? 'auto';
+
+  let eventSlug = deriveEventSlug(originalUrl, displayId);
+  if (!eventSlug) {
+    const tournamentSlug = deriveTournamentSlug(originalUrl, displayId);
+    if (!tournamentSlug) {
+      throw new Error('start.gg: paste a tournament or event URL (e.g. https://www.start.gg/tournament/<t> or .../tournament/<t>/event/<e>)');
+    }
+    eventSlug = await resolveEventSlug(tournamentSlug, transport);
+  }
+
+  // 1) Event, phases, overall standings.
+  const data = await gql({ operationName: 'OctetEventPhases', query: EVENT_PHASES_QUERY, variables: { slug: eventSlug }, ...transport });
+  const event = data?.event;
+  if (!event) throw new Error('start.gg: event not found (private, deleted, or wrong URL path)');
+
+  if (!validId(event.id) || event.state == null || !Array.isArray(event.phases) ||
+      event.phases.some(p => !validId(p?.id) || typeof p.name !== 'string' || !p.name.trim()) ||
+      !Array.isArray(event.standings?.nodes) || !event.standings.nodes.every(validStanding)) incomplete('event data');
+  const phases = event.phases;
+  const targetPhase = pickTargetPhase(phases, phaseOverride);
+  const bracketType = targetPhase?.bracketType || null;
+  const format = resolveFormat(formatPref, bracketType, !!targetPhase);
+
+  // 2) Fetch only what the resolved format needs.
+  let sets = [];
+  let groups = [];
+  if (targetPhase && format === 'bracket') {
+    sets = await fetchPhaseSets(eventSlug, event.id, targetPhase.id, transport);
+  } else if (targetPhase && format === 'grid') {
+    // Never join pages across events, phase changes or a transition to final.
+    const key = JSON.stringify([eventSlug, event.id, event.state, targetPhase.id, bracketType,
+      phaseOverride, formatPref, !!transport.apiKey]);
+    if (progress.grid?.key !== key) {
+      progress.grid = { key, groups: [], pools: new Map(), recheck: [] };
+    } else {
+      progress.grid.resumed = true;
+    }
+    groups = await fetchPhaseGroups(targetPhase.id, { ...transport, yieldAt }, progress.grid);
+  }
+
+  const out = normalizeStartggTopCut({ event, targetPhase, bracketType, format, sets, groups });
+  // The renderer hides unused resets after completion. An empty tree or
+  // only that placeholder cannot confirm a final result.
+  if (targetPhase && format === 'bracket' && out.state === 'completed' &&
+      out.sets.every(s => /grand final.*reset/i.test(s.roundText) && s.state === 'upcoming' &&
+        !s.winner && s.p1?.score == null && s.p2?.score == null)) incomplete('completed bracket');
+  const requested = String(phaseOverride || '').trim().toLowerCase();
+  if (requested && !out.phaseName?.toLowerCase().includes(requested)) {
+    out.phaseWarning = targetPhase ? 'Requested phase not found. Showing the last phase.'
+      : 'Requested phase not found. No phases are available.';
+  }
+  return out;
+}
 
 // ── Pure helpers (fixture-tested by verify.mjs) ────────────────────────────────
 
@@ -420,44 +453,60 @@ async function resolveEventSlug(tournamentSlug, transport) {
   return chosen.slug; // already "tournament/<t>/event/<e>"
 }
 
-async function fetchPhaseSets(slug, phaseId, transport) {
+async function fetchPhaseSets(slug, eventId, phaseId, transport) {
   const rows = await readPages('bracket sets', async page => {
     const data = await gql({
       operationName: 'OctetPhaseSets', query: PHASE_SETS_QUERY,
       variables: { slug, pid: phaseId, page, perPage: SETS_PAGE_SIZE },
       ...transport,
     });
-    return data?.event?.sets;
+    if (!sameId(data?.event?.id, eventId)) incomplete('bracket event identity');
+    return data.event.sets;
   });
   checkSets(rows);
+  for (const row of rows) {
+    // Only the grand-final band can be placed by its label alone.
+    const final = typeof row.fullRoundText === 'string' && /grand final/i.test(row.fullRoundText);
+    if (!final && (!Number.isSafeInteger(row.round) || row.round === 0)) incomplete('bracket round');
+  }
   return rows;
 }
 
-async function fetchPhaseGroups(phaseId, transport) {
-  const groups = await readPages('phase groups', async page => {
+async function fetchPhaseGroups(phaseId, transport, grid) {
+  const readGroups = async page => {
     const data = await gql({
       operationName: 'OctetPhaseGroups', query: PHASE_GROUPS_QUERY,
       variables: { pid: phaseId, page }, ...transport,
     });
-    if (data?.phase?.id != null && String(data.phase.id) !== String(phaseId)) incomplete('phase');
-    return data?.phase?.phaseGroups;
-  });
+    if (!sameId(data?.phase?.id, phaseId)) incomplete('phase');
+    return data.phase.phaseGroups;
+  };
+  const groups = await readPages('phase groups', readGroups, undefined, grid.groups);
   const results = [];
   for (const group of groups) {
+    const id = String(group.id);
+    if (!grid.pools.has(id)) grid.pools.set(id, { standings: [], sets: [] });
+    const saved = grid.pools.get(id);
     async function continuation(page, field, operationName, query) {
       if (page === 1) return group[field];
       const data = await gql({ operationName, query, variables: { id: group.id, page }, ...transport });
-      if (String(data?.phaseGroup?.id) !== String(group.id)) incomplete('pool identity');
+      if (!sameId(data?.phaseGroup?.id, group.id)) incomplete('pool identity');
       return data.phaseGroup[field];
     }
     const standings = await readPages('pool standings',
       page => continuation(page, 'standings', 'OctetGroupStandings', GROUP_STANDINGS_QUERY),
-      row => row?.entrant?.id);
+      row => row?.entrant?.id, saved.standings);
     const sets = await readPages('pool matches',
-      page => continuation(page, 'sets', 'OctetGroupSets', GROUP_SETS_QUERY));
+      page => continuation(page, 'sets', 'OctetGroupSets', GROUP_SETS_QUERY), undefined, saved.sets);
     if (!standings.every(validStanding)) incomplete('pool standings');
     checkSets(sets);
     results.push({ displayIdentifier: group.displayIdentifier, standings, sets });
+  }
+  if (grid.resumed) {
+    // A long draw can be reseeded while waiting. Recheck the complete group
+    // listing and its opening standings/matches before publishing any pool.
+    const current = await readPages('phase groups', readGroups, undefined, grid.recheck);
+    if (!isDeepStrictEqual(current, groups)) incomplete('changed pool data');
   }
   return results;
 }
@@ -480,7 +529,14 @@ function checkSets(rows) {
 }
 
 // Apply a fresh request timeout to each page and each client-version retry.
-async function request(url, options, parent) {
+async function request(url, options, parent, yieldAt) {
+  // Leave room for one last 10 s request inside the helper's 45 s deadline.
+  // Check retries too, including the public client's version negotiation.
+  if (yieldAt != null && Date.now() >= yieldAt) {
+    const err = new Error('start.gg: continuing pool data');
+    err.resumeAt = Date.now() + 2000;
+    throw err;
+  }
   return bounded(parent, 10000, 'start.gg request timed out', async signal => {
     reserve();
     const response = await fetch(url, { ...options, signal });
@@ -502,7 +558,7 @@ async function gql(input) {
   return input.apiKey ? gqlOfficialApi(input) : gqlWebsite(input);
 }
 
-async function gqlOfficialApi({ operationName, query, variables, apiKey, signal }) {
+async function gqlOfficialApi({ operationName, query, variables, apiKey, signal, yieldAt }) {
   const res = await request(API_ENDPOINT, {
     method: 'POST',
     headers: {
@@ -512,7 +568,7 @@ async function gqlOfficialApi({ operationName, query, variables, apiKey, signal 
       'User-Agent': USER_AGENT,
     },
     body: JSON.stringify({ operationName, variables, query }),
-  }, signal);
+  }, signal, yieldAt);
   if (res.status === 401 || res.status === 403) {
     throw new Error('start.gg API: token rejected (check "startggApiKey" in config.json — get one at start.gg → developer settings)');
   }
@@ -524,7 +580,7 @@ async function gqlOfficialApi({ operationName, query, variables, apiKey, signal 
 
 let cachedClientVersion = DEFAULT_CLIENT_VERSION;
 
-async function gqlWebsite({ operationName, query, variables, signal }) {
+async function gqlWebsite({ operationName, query, variables, signal, yieldAt }) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await request(WEBSITE_ENDPOINT, {
       method: 'POST',
@@ -537,7 +593,7 @@ async function gqlWebsite({ operationName, query, variables, signal }) {
         'apollo-client-id': 'smashgg-legacy',
       },
       body: JSON.stringify([{ operationName, variables, query }]),
-    }, signal);
+    }, signal, yieldAt);
 
     if (res.status === 400) {
       const text = res.text;

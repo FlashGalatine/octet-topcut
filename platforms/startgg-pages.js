@@ -10,12 +10,13 @@ export function incomplete(label) {
   throw new Error('start.gg: incomplete ' + label + '. Retrying requires a complete response.');
 }
 
-export async function readPages(label, read, key = row => row?.id) {
+export async function readPages(label, read, key = row => row?.id, saved) {
   const rows = new Map();
   let pages = 1;
   let count;
   for (let index = 1; index <= pages; index++) {
-    const connection = await read(index);
+    // Re-run the same count, identity and deduplication checks on resume.
+    const connection = saved?.[index - 1] ?? await read(index);
     const info = connection?.pageInfo;
     if (!Array.isArray(connection?.nodes) || !Number.isSafeInteger(info?.total) || info.total < 0 ||
         !Number.isSafeInteger(info.totalPages) || info.totalPages < 0 ||
@@ -35,6 +36,7 @@ export async function readPages(label, read, key = row => row?.id) {
       rows.set(String(id), row);
     }
     if (rows.size > count) incomplete(label);
+    if (saved) saved[index - 1] = connection;
   }
   if (rows.size !== count) incomplete(label);
   return [...rows.values()];
@@ -49,6 +51,9 @@ export function requestBudget(max = 72) {
     if (starts.length >= max) {
       const error = new Error('start.gg local request limit reached');
       error.retryAt = starts[0] + 60000;
+      // A continuation refetches the event. Wait for a full window so
+      // that single request cannot consume the only available slot.
+      error.resumeAt = starts.at(-1) + 60000;
       throw error;
     }
     starts.push(now);
