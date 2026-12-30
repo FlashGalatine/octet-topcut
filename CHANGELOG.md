@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.14] — 2026-12-29
+
+### Sprint 2 · Bracket and dock
+
+- Show all four losers rounds in a double-elimination Top 8, keep a played reset and skip an unused reset placeholder after completion. The earlier three-round trim could hide two players.
+- Give player tags priority over long sponsor prefixes. Insert status and preview values as plain text in the dock.
+- Refresh the overlay and control folders and reload both pages. Chat remains disabled pending the action filter.
+
 ## [1.0.12] — 2026-12-29
 
 ### Sprint 1 · Verification

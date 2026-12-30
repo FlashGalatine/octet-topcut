@@ -19,6 +19,7 @@ import WebSocket from 'ws';
 
 import { startgg, normalizeStartggTopCut, pickTargetPhase, resolveFormat, mapBracketType } from './platforms/startgg.js';
 import { detectPlatform, PLATFORMS } from './platforms/index.js';
+import { keepLastRounds } from './overlay/formats/bracket.js';
 import { FORMATS, pickFormat } from './overlay/formats/index.js';
 
 const HTTP_PORT = 7479;
@@ -110,6 +111,10 @@ async function main() {
     check('pickFormat by model.format', pickFormat({ format: 'grid' }) === 'grid');
     check('pickFormat override wins', pickFormat({ format: 'bracket' }, 'list') === 'list');
     check('pickFormat unknown → list', pickFormat({ format: 'zzz' }) === 'list' && pickFormat({}) === 'list');
+
+    const allRounds = [-6, -1, -5, -2, -3, -4, -3].map((round, id) => ({ round, id }));
+    check('bracket trim preserves IDs in the final four losers rounds',
+      keepLastRounds(allRounds, 4, true).map(s => s.id).join(',') === '0,2,4,5,6');
 
     // ── [3] Provider detection / stubs ─────────────────────────────────────
     console.log('\n[3] provider registry');

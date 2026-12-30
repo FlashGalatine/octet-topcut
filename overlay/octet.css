@@ -124,7 +124,12 @@ html, body {
 
 /* ── Shared cell bits ───────────────────────────────────────────────────── */
 .oc-flag { font-size: 1.05em; line-height: 1; min-width: 1.4em; text-align: center; }
-.oc-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Reserve the tag first. A long sponsor may use only the space left over. */
+.oc-name { display: flex; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
+.oc-name > * { overflow: hidden; text-overflow: ellipsis; }
+.oc-name .oc-sponsor { min-width: 0; padding-right: 0.25em; }
+.oc-name .oc-tag { flex: none; max-width: calc(100% - 0.25em); }
+.oc-name .oc-tag:only-child { max-width: 100%; }
 .oc-sponsor { color: var(--octet-muted); font-weight: 600; font-size: 0.72em; letter-spacing: 0.3px; }
 .oc-tag { font-weight: 700; }
 .oc-empty {

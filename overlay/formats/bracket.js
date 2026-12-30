@@ -4,7 +4,7 @@
 // losers; Grand Final (+ Reset) is split out by its round text. We bucket sets
 // into columns by round and lay out three bands — Winners (top), Grand Final
 // (right), Losers (bottom). Column count is derived from the rounds present, so
-// the same code renders a Top 8, Top 6, or Top 16. Winner slot is accented; live
+// the same code renders cuts of up to eight players. Winner slot is accented. Live
 // sets pulse; TBD slots render muted.
 
 import { el, shortRound, flagText, nameEl } from './util.js';
@@ -39,10 +39,10 @@ function colEl(label, sets, showFlags) {
 // Trim a side's sets to the top cut. When an event's final phase IS the whole
 // bracket (no dedicated "Top 8" phase), start.gg hands us every round; keep only
 // the last `n` rounds so the tree stays a Top 8 (last 2 winners rounds = Semi +
-// Winners Final; last 3 losers rounds = Quarter/Semi/Losers Final). A phase that
+// Winners Final; last 4 losers rounds include both elimination openers). A phase that
 // is already a top cut has ≤ n rounds and is returned untouched. Grand Final is
 // filtered out before this and always kept by the caller.
-function keepLastRounds(sets, n, byMagnitude) {
+export function keepLastRounds(sets, n, byMagnitude) {
   if (sets.length <= 1) return sets;
   const rounds = [...new Set(sets.map((s) => s.round))];
   if (rounds.length <= n) return sets;
@@ -82,14 +82,17 @@ export function render(stage, model) {
   const isGF = (s) => /grand final/i.test(s.roundText || '');
   let winners = sets.filter((s) => s.round > 0 && !isGF(s));
   let losers = sets.filter((s) => s.round < 0 && !isGF(s));
-  const grandFinal = sets.filter(isGF).sort((a, b) => a.round - b.round);
+  const grandFinal = sets.filter(isGF).filter(s => {
+    // An unused reset sometimes remains as a placeholder after completion.
+    return !(model.tournament?.state === 'completed' && /reset/i.test(s.roundText)
+      && s.state === 'upcoming' && !s.winner && s.p1?.score == null && s.p2?.score == null);
+  }).sort((a, b) => a.round - b.round);
 
-  // Top-cut slice: keep only the Top 8's rounds when handed a full bracket.
-  // Double-elim → last 2 winners + last 3 losers rounds; single-elim (no losers)
-  // → last 3 winners rounds (Quarter/Semi/Final). Grand Final always kept above.
-  const singleElim = losers.length === 0;
-  winners = keepLastRounds(winners, singleElim ? 3 : 2, false);
-  if (!singleElim) losers = keepLastRounds(losers, 3, true);
+  // A full double-elimination cut has 2, 2, 1 and 1 matches on the losers side.
+  const singleElim = losers.length === 0 && model.bracketType !== 'DOUBLE_ELIMINATION';
+  const winnerRounds = singleElim && !grandFinal.length ? 3 : 2;
+  winners = keepLastRounds(winners, winnerRounds, false);
+  losers = keepLastRounds(losers, 4, true);
 
   const bracket = el('div', 'oc-bracket');
 

@@ -154,17 +154,20 @@
       // for the start time, and an explanation when it stopped itself.
       var auto = s.auto || {};
       var waiting = on && auto.waitingUntil;
-      var pill = waiting
-        ? '<span class="pill on">WAITING</span> next poll ' + new Date(auto.waitingUntil).toLocaleTimeString() +
-          (auto.startAt ? ' (starts ' + esc(new Date(auto.startAt).toLocaleString()) + ')' : '') + ' ·'
-        : on ? '<span class="pill on">POLLING</span>'
-        : auto.stopped === 'completed' ? '<span class="pill off">STOPPED</span> event complete ·'
-        : '<span class="pill off">STOPPED</span>';
-      $('status').innerHTML =
-        pill + ' ' +
-        'platform <b>' + (s.platform || '—') + '</b> · format <b>' + (s.resolvedFormat || s.format || '—') + '</b>' +
-        (s.phaseName ? ' · phase <b>' + esc(s.phaseName) + '</b>' : '') +
-        (s.lastPollAt ? ' · last poll ' + new Date(s.lastPollAt).toLocaleTimeString() : '');
+      var pill = document.createElement('span');
+      pill.className = 'pill ' + (on ? 'on' : 'off');
+      pill.textContent = waiting ? 'WAITING' : on ? 'POLLING' : 'STOPPED';
+      var line = $('status');
+      line.replaceChildren(pill);
+      if (waiting) {
+        line.append(' next poll ' + new Date(auto.waitingUntil).toLocaleTimeString());
+        if (auto.startAt) line.append(' (starts ' + new Date(auto.startAt).toLocaleString() + ')');
+      } else if (auto.stopped === 'completed') {
+        line.append(' event complete');
+      }
+      line.append(' · platform ', bold(s.platform || '—'), ' · format ', bold(s.resolvedFormat || s.format || '—'));
+      if (s.phaseName) line.append(' · phase ', bold(s.phaseName));
+      if (s.lastPollAt) line.append(' · last poll ' + new Date(s.lastPollAt).toLocaleTimeString());
       $('err').textContent = s.lastError || '';
       if (!focused($('url')) && s.url) $('url').value = s.url;
       if (!focused($('interval')) && s.intervalMs) $('interval').value = Math.round(s.intervalMs / 1000);
@@ -173,19 +176,20 @@
       if (s.auto && document.activeElement !== $('autosched')) $('autosched').checked = !!auto.enabled;
     }
 
-    function onUpdate(p) {
-      var champ = (p.standings && p.standings[0]) ? p.standings[0].name : '—';
-      var bits = [
-        'format <b>' + (p.format || '—') + '</b>',
-        (p.tournament && p.tournament.name) ? esc(p.tournament.name) : '(no tournament)',
-        (p.standings ? p.standings.length : 0) + ' placements',
-        (p.sets ? p.sets.length : 0) + ' sets',
-      ];
-      if (p.standings && p.standings.length) bits.push('leader: <b>' + esc(champ) + '</b>');
-      $('preview').innerHTML = bits.join(' · ');
+    function bold(value) {
+      var label = document.createElement('b');
+      label.textContent = String(value);
+      return label;
     }
 
-    function esc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+    function onUpdate(p) {
+      var preview = $('preview');
+      preview.replaceChildren('format ', bold(p.format || '—'), ' · ',
+        String((p.tournament && p.tournament.name) || '(no tournament)'),
+        ' · ' + (p.standings ? p.standings.length : 0) + ' placements',
+        ' · ' + (p.sets ? p.sets.length : 0) + ' sets');
+      if (p.standings && p.standings[0]) preview.append(' · leader: ', bold(p.standings[0].name || '—'));
+    }
 
     // Wire the controls.
     $('setUrl').onclick = function () { send('setUrl', $('url').value.trim()); };
