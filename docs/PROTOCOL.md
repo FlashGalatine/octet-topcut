@@ -34,6 +34,7 @@ paints on connect).
   "bracketType": "DOUBLE_ELIMINATION",
   "showFlags": true,              // client-side render gate; flags always travel
   "generatedAt": "2026-07-22T20:15:00.000Z",
+  "selectedAt": "2026-07-22T20:00:00.000Z",
 
   "standings": [                  // ranked placements; ties preserved (5/5, 7/7)
     { "placement": 1, "name": "Punk", "flag": "🇺🇸" },   // flag is emoji or null
@@ -65,6 +66,18 @@ paints on connect).
 - Names may carry a sponsor prefix (`"FLY | Punk"`); TBD slots are `"TBD"` with
   `score:null`.
 
+A new selection gets a fresh `selectedAt` and a deliberate empty update.
+The scene and dock compare this selection timestamp before `generatedAt`
+and ignore older replays. Legacy senders can start with just `generatedAt`.
+An empty update with neither timestamp cannot erase a newer timed result.
+
+The sidecar serializes actions. An accepted queue receipt does not confirm
+delivery. The matching result broadcast confirms it. After a refusal, execution
+error or timeout it retries the latest result up to three times with backoff.
+Reconnecting resumes pending delivery even after an automatic stop. Pending
+data is in memory. The action's stored replay remains the recovery source
+after a process restart.
+
 ## `octet:command` — control → sidecar
 
 Relayed by `Octet Command`. The control page/Stream Deck send
@@ -72,14 +85,14 @@ Relayed by `Octet Command`. The control page/Stream Deck send
 
 | command | value | effect |
 |---|---|---|
-| `setUrl` | tournament/event URL (test fixtures require `OCTET_ALLOW_STUB=1` and a local, in-repository JSON file) | select the source, or clear it to stop polling |
+| `setUrl` | tournament/event URL (test fixtures require `OCTET_ALLOW_STUB=1` and a local, in-repository JSON file) | a different source clears results immediately, clearing the URL also stops polling |
 | `start` / `stop` | — | start/stop polling (persisted as `autoStart`) |
 | `pollNow` | — | fetch once without enabling or rescheduling continuous polling |
 | `setInterval` | ms (floored 15 000) | poll cadence |
 | `setFormat` | `auto` \| `bracket` \| `grid` \| `list` | force/auto the display format (re-fetches) |
 | `setPhase` | phase name (blank = final phase) | override which phase is the top cut |
-| `setFlags` | `on`/`off`/`true`/`false` | show/hide country flags (re-pushes instantly) |
-| `setAutoSchedule` | `on`/`off` (default on) | auto start/stop: a poll that returns `completed` pushes the final payload then **stops polling**; one that returns `upcoming` **sleeps until the event's start time** (re-checking every 5 min without one, and at most every 6 h for far-off dates) and resumes normal polling when the event goes live. `start` and `pollNow` request fresh results subject to rate limits. |
+| `setFlags` | `on`/`off`/`true`/`false` | reuse matching results or fetch once if needed |
+| `setAutoSchedule` | `on`/`off` (default on) | auto start/stop: a poll that returns `completed` pushes the final payload then **stops polling**; one that returns `upcoming` **sleeps until the event's start time** (re-checking every 5 min without one, and at most every 15 minutes for far-off dates) and resumes normal polling when the event goes live. `start` and `pollNow` request fresh results subject to rate limits. |
 | `status` | — | request an `octet:status` snapshot |
 
 The sidecar normalizes command names without changing values. Invalid values
@@ -93,6 +106,11 @@ Each provider request has a 10-second limit including the body. An entire poll,
 including pages and retries, has 45 seconds. Network polls start at least two
 seconds apart and honor a provider retry delay. Duplicate requests while busy
 coalesce. `nextPollAt` is the next recurring timer in UTC or null.
+
+Format and phase changes fetch once with a selected URL even while stopped.
+With no URL, preferences are saved without sending a result. The dock receives
+`selectionPending` while a preference awaits data and `deliveryError` when
+a broadcast cannot be confirmed.
 
 ## `octet:status` — sidecar → control (ephemeral)
 

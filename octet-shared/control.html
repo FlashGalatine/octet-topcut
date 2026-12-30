@@ -97,11 +97,13 @@
     <div class="preview" id="preview" style="margin-top:8px">No payload yet.</div>
   </fieldset>
 
+  <script src="update-order.js"></script>
   <script>
   (function () {
     'use strict';
     var q = new URLSearchParams(location.search);
     var WS_URL = window.__SB_WS_URL || (q.get('sbport') ? 'ws://127.0.0.1:' + q.get('sbport') + '/' : 'ws://127.0.0.1:8080/');
+    var acceptUpdate = window.octetUpdateOrder();
     var CMD_ACTION = 'Octet Command';
     var SYNC_ACTION = 'Octet Push';
     var ws = null, id = 0, subId = null, lastStatusAt = 0, startedAt = Date.now();
@@ -128,7 +130,7 @@
         if (d.type === 'octet:command' && d.command === '__status') {
           var s; try { s = JSON.parse(d.value); } catch (e) { return; }
           onStatus(s);
-        } else if (d.type === 'octet:update') {
+        } else if (d.type === 'octet:update' && acceptUpdate(d)) {
           onUpdate(d);
         }
       };
@@ -168,7 +170,7 @@
       line.append(' · platform ', bold(s.platform || '—'), ' · format ', bold(s.resolvedFormat || s.format || '—'));
       if (s.phaseName) line.append(' · phase ', bold(s.phaseName));
       if (s.lastPollAt) line.append(' · last poll ' + new Date(s.lastPollAt).toLocaleTimeString());
-      $('err').textContent = s.lastError || '';
+      $('err').textContent = (s.selectionPending ? 'Selection pending. ' : '') + (s.lastError || '');
       if (!focused($('url')) && s.url) $('url').value = s.url;
       if (!focused($('interval')) && s.intervalMs) $('interval').value = Math.round(s.intervalMs / 1000);
       if (!focused($('format')) && s.format) $('format').value = s.format;

@@ -49,7 +49,7 @@ function gridPayload() {
     type: 'octet:update',
     tournament: { name: 'Wednesday Night Fights — Street Fighter 6', state: 'in_progress' },
     format: 'grid', phaseName: 'Round Robin', bracketType: 'ROUND_ROBIN', showFlags: true,
-    generatedAt: '2026-07-22T20:00:00.000Z', standings: [], sets: [],
+    generatedAt: '2026-07-22T20:16:00.000Z', standings: [], sets: [],
     groups: [
       { label: 'A', standings: [p('Aria', 1, '🇺🇸', 3, 0), p('Basil', 2, '🇨🇦', 2, 1), p('Cedar', 3, null, 1, 2), p('Dahlia', 4, '🇵🇭', 0, 3)] },
       { label: 'B', standings: [p('Ember', 1, '🇯🇵', 3, 0), p('Fern', 2, null, 2, 1), p('Grove', 3, '🇰🇷', 1, 2), p('Hazel', 4, null, 0, 3)] },
@@ -101,7 +101,7 @@ async function main() {
     await page.screenshot({ path: join(output, 'test-render-grid.png') });
 
     // ── flags off ──
-    await push({ ...JSON.parse(sample), showFlags: false });
+    await push({ ...JSON.parse(sample), generatedAt: '2026-07-22T20:17:00.000Z', showFlags: false });
     await page.waitForSelector('.fmt-bracket .oc-set', { timeout: 8000 });
     await sleep(150);
     check('flags off: flag cells empty', (await page.$eval('.oc-winners .oc-slot .oc-flag', (e) => e.textContent)) === '');

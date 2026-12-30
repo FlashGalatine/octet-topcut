@@ -24,7 +24,7 @@ for bracket coverage, chat permissions and the off-air installation checklist.
 | `overlay/octet.html` + `formats/` | the scene (OBS Browser Source), one renderer per format |
 | `octet-shared/panel-core.js` | the SB WebSocket transport (raw WS, no CDN — works offline in OBS CEF) |
 | `octet-shared/control.html` | operator page: set URL, start/stop, format, flags |
-| `octet-sidecar.mjs` | the Node poller — fetches start.gg, pushes `octet:update` |
+| `octet-sidecar.mjs` + `octet-delivery.mjs` | the Node poller — fetches start.gg, pushes `octet:update` |
 | `platforms/` | data providers (`startgg` + stubs); [add one](docs/THEMING.md#3-add-a-provider) |
 | `actions/*.cs` | the three Streamer.bot C# actions |
 
@@ -124,7 +124,7 @@ isn't one), and once the event completes it pushes the final top cut and stops
 polling by itself. The results stay on the overlay.
 Manage scheduling from the control dock. **Poll now** requests one refresh
 without changing continuous polling. After a final score correction you can
-refresh once and stay stopped. Stop cancels the current refresh and queued work.
+refresh once and stay stopped. Stop cancels the current refresh and queued work. A different URL immediately clears the scene and its replay. An error on the same URL retains the last results. Format and phase changes fetch once even while stopped. A pending indicator in the dock means the selected view has not yet loaded.
 
 ## Chat commands (optional)
 
