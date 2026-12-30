@@ -6,7 +6,7 @@ Octet has three independent extension axes:
 2. **Format** — add a new way to lay out the top cut (a fourth renderer).
 3. **Provider** — add a new data source (Challonge, Matcherino, …).
 
-The scene JS only ever sets **text and classes**; every pixel of style comes from
+The renderers create the layout, text and country attributes. Presentation comes from
 [`overlay/octet.css`](../overlay/octet.css). So a theme can restyle anything
 without touching logic.
 
@@ -23,7 +23,7 @@ In the Browser Source properties, paste overrides into **Custom CSS**:
 ```css
 :root {
   --octet-pos-x: 60px;          /* move the scene */
-  --octet-pos-y: 900px;         /* e.g. pin it to the lower third */
+  --octet-pos-y: 70px;          /* allow room for two rows of eight */
   --octet-accent: #7cf;         /* winner / focus color */
   --octet-panel-bg: rgba(10,12,20,.9);
   --octet-font: 'Rajdhani', system-ui, sans-serif;
@@ -47,7 +47,7 @@ palette to your kit's values.
 | Type | `--octet-font`, `--octet-title-size`, `--octet-name-size`, `--octet-place-size`, `--octet-score-size`, `--octet-label-size` |
 | Palette | `--octet-panel-bg`, `--octet-row-bg`, `--octet-fg`, `--octet-muted`, `--octet-edge`, `--octet-radius`, `--octet-shadow` |
 | Accents | `--octet-accent`, `--octet-gold`, `--octet-silver`, `--octet-bronze`, `--octet-live`, `--octet-final` |
-| Bracket | `--octet-set-w`, `--octet-set-bg`, `--octet-line`, `--octet-winner-bar`, `--octet-gap` |
+| Bracket | `--octet-set-w`, `--octet-set-bg`, `--octet-line`, `--octet-winner-bar`, `--octet-winning-score`, `--octet-gap` |
 
 ### Class hooks (stable — safe to target)
 
@@ -61,23 +61,35 @@ palette to your kit's values.
 - Disconnected: `body.offline` (SB dropped)
 - Active format: `body[data-format="bracket|grid|list"]`
 
-### Flags — emoji vs SVG
+### Local assets and readability
 
-Flags travel as **emoji** (from the entrant's start.gg country). On **Windows**,
-Chromium (and OBS's CEF) renders flag emoji as **two-letter codes** (US, JP, KR) —
-that's a Windows font limitation, not a bug. Those codes are legible and fine as a
-default. For real flag graphics, restyle `.oc-flag` to a CSS flag set — e.g.
-vendor [flag-icons](https://github.com/lipis/flag-icons) locally (no CDN in OBS)
-and map the emoji/country in your theme. Set `--octet` flags off entirely with the
-control page's **Show country flags** toggle (or `showFlags:false`).
+The bracket accent and winning score can use different colors. A theme with
+a dark accent can set `--octet-winning-score: var(--octet-gold)`. Declare
+`@font-face` for local fonts and verify the fallback on a clean machine.
+
+The stock flag cell contains an emoji. Windows may show country initials.
+A valid pair also sets a lowercase `data-country` attribute on that same cell.
+It disappears with the flags switch. A theme can use its own local assets.
+For example, with an available Canadian flag beside the stylesheet, use
+
+```css
+.oc-flag[data-country="ca"] {
+  background: url("./ca.svg") center / 24px 18px no-repeat;
+  color: transparent;
+}
+```
+
+At 1920 × 1080 the grid uses up to four columns and eight rows per card.
+Keep `.oc-grid-page[hidden]` hidden. Check the page counter, row ranges and
+long sponsor names over light and dark backgrounds after changing sizes.
 
 ---
 
 ## 2. Add a format (a new renderer)
 
 A format is one file exporting `render(stageEl, model)`. The `model` is the
-`octet:update` payload (see [PROTOCOL.md](PROTOCOL.md)). `octet.js` clears
-`#stage`, tags it `fmt-<name>`, and calls your renderer.
+`octet:update` payload (see [PROTOCOL.md](PROTOCOL.md)). `octet.js` builds a detached
+`#stage`, tags it `fmt-<name>`, calls your renderer and swaps the complete view on success.
 
 1. Write `overlay/formats/<name>.js`:
    ```js

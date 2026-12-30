@@ -80,6 +80,8 @@ let deliveryError = '';
 let selectionPending = false;
 let phaseWarning = '';
 let statusTimer = null;
+let lastStatusAt = 0;
+let commandError = '';
 const delivery = createDelivery(doAction, message => {
   deliveryError = message;
   pushStatus();
@@ -328,8 +330,11 @@ async function fetchCurrent(snapshot, signal) {
   if (url.startsWith('stub:')) {
     platformName = 'stub';
     const path = fixtureFile(url);
-    try { return JSON.parse(await readFile(path, 'utf-8')); }
-    catch { throw new Error('Could not load a valid JSON fixture'); }
+    try {
+      const fixture = JSON.parse(await readFile(path, 'utf-8'));
+      if (snapshot.format !== 'auto') fixture.format = snapshot.format;
+      return fixture;
+    } catch { throw new Error('Could not load a valid JSON fixture'); }
   }
   const platform = detectPlatform(url);
   if (!platform?.implemented) throw new Error('Unsupported tournament URL. Choose a start.gg event.');
@@ -484,8 +489,11 @@ function pushStatus() {
 function publishStatus() {
   statusTimer = null;
   if (!sbWs) return;
+  lastStatusAt = Math.max(Date.now(), lastStatusAt + 1);
   const status = {
     type: 'octet:status',
+    statusAt: new Date(lastStatusAt).toISOString(),
+    commandError,
     polling,
     url: config.tournamentUrl,
     platform: platformName,
@@ -499,7 +507,7 @@ function publishStatus() {
     lastPollAt,
     nextPollAt: nextPollAt ? new Date(nextPollAt).toISOString() : null,
     continuingAt: continuingAt ? new Date(continuingAt).toISOString() : null,
-    lastError: deliveryError || lastError || storage.error,
+    lastError: commandError || deliveryError || lastError || storage.error,
     storageError: storage.error,
     deliveryError,
     selectionPending,
@@ -523,7 +531,7 @@ const commands = new Map(['start', 'stop', 'status', 'pollNow', 'setUrl', 'setIn
   'setFormat', 'setPhase', 'setFlags', 'setAutoSchedule'].map(name => [name.toLowerCase(), name]));
 
 function rejectCommand(message) {
-  lastError = message;
+  commandError = message;
   pushStatus();
 }
 
@@ -531,6 +539,7 @@ function dispatch(name, value) {
   const key = name.trim().toLowerCase();
   if (key === '__status') return; // our own status relay
   const command = commands.get(key);
+  if (command !== 'status') commandError = '';
   if (!command) return rejectCommand('Unknown Octet command');
   if ((command === 'setFlags' || command === 'setAutoSchedule') &&
       !/^(true|false|on|off|yes|no|1|0)$/i.test(value.trim())) {

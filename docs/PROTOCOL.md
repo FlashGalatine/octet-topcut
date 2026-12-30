@@ -1,18 +1,17 @@
 # Octet wire protocol
 
 Octet is Streamer.bot-native. Everything crosses SB's WebSocket (`:8080`) as a
-`General.Custom` broadcast whose `data` carries a `type`. Three surfaces:
+`General.Custom` broadcast whose `data` carries a `type`. These four message paths share the same bus.
 
 | Direction | SB action | `data.type` | Who sends |
 |---|---|---|---|
 | state → scene | `Octet Push` | `octet:update` | sidecar (fresh) / `Octet Push` replay (sync) |
 | control → sidecar | `Octet Command` | `octet:command` | control page, chat, Stream Deck |
-| sidecar → control | `Octet Command` (`__status`) | `octet:status` | sidecar (ephemeral, never persisted) |
+| sidecar → control | `Octet Command` (`__status`) | `octet:command` containing `octet:status` | sidecar (ephemeral, never persisted) |
 | error | `Octet Push` / `Octet Command` | `octet:error` | either C# action's catch |
 
-The overlay (`panel-core.js`) consumes **only** `octet:update` / `octet:error`.
-The sidecar consumes **only** `octet:command`. The control page reads
-`octet:status` (and `octet:update` for a preview).
+The shared `transport.js` checks the local endpoint and instance greeting. The scene relay (`panel-core.js`) renders valid `octet:update` messages and leaves action errors off air.
+The sidecar reads commands and observes broadcasts to confirm delivery. The dock decodes status, previews updates and reports action errors.
 
 ## `octet:update` — the render payload
 
@@ -127,6 +126,7 @@ its own echo.
 ```jsonc
 { "type": "octet:status", "polling": true, "url": "…", "platform": "startgg",
   "format": "auto", "resolvedFormat": "bracket", "phaseName": "Top 8",
+  "statusAt": "2026-08-01T00:00:00.000Z", "commandError": "",
   "configuredPhase": null, "resolvedPhase": "Top 8", "phaseWarning": "",
   "showFlags": true, "lastPollAt": "…", "nextPollAt": "…", "lastError": "", "intervalMs": 30000,
   "deliveryError": "", "storageError": "", "selectionPending": false,
@@ -134,6 +134,13 @@ its own echo.
     "startAt": "2026-08-01T00:00:00.000Z", "waitingUntil": "2026-08-01T00:00:00.000Z",
     "stopped": null } }
 ```
+
+`statusAt` is a monotonically increasing UTC timestamp for dock snapshots.
+It is independent of the picture timestamps. An older snapshot cannot
+overwrite a confirmed choice. `commandError` reports an invalid command or
+argument. The dock waits for two relayed probes without a status before
+reporting a silent helper. A missing receipt or command broadcast is an
+action problem and is reported separately.
 
 `configuredPhase` is the saved override or null. `resolvedPhase` names the
 last successfully fetched phase, or null if none was selected. `phaseWarning`
@@ -153,7 +160,7 @@ itself, `null` otherwise.
 ## `octet:error`
 
 `{ "type": "octet:error", "message": "start.gg: event not found (…)" }` — surfaced
-by either C# action's catch so failures are visible, not silent.
+in the dock. The scene retains its last complete view, including the header.
 
 ## The normalized model (provider contract)
 

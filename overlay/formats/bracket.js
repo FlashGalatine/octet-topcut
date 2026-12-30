@@ -7,13 +7,13 @@
 // the same code renders cuts of up to eight players. Winner slot is accented. Live
 // sets pulse; TBD slots render muted.
 
-import { el, shortRound, flagText, nameEl } from './util.js';
+import { el, shortRound, flagEl, nameEl } from './util.js';
 
 function slotEl(player, isWinner, showFlags) {
   const p = player || {};
   const isTbd = !p.name || p.name === 'TBD';
   const slot = el('div', 'oc-slot' + (isWinner ? ' oc-winner' : '') + (isTbd ? ' oc-tbd' : ''));
-  slot.appendChild(el('span', 'oc-flag', flagText(p.flag, showFlags)));
+  slot.appendChild(flagEl('span', p.flag, showFlags));
   slot.appendChild(nameEl(p.name));
   slot.appendChild(el('span', 'oc-score', p.score != null ? String(p.score) : ''));
   return slot;
@@ -31,7 +31,10 @@ function colEl(label, sets, showFlags) {
   const col = el('div', 'oc-col');
   if (label) col.appendChild(el('div', 'oc-round-label', label));
   const wrap = el('div', 'oc-col-sets');
-  for (const s of sets) wrap.appendChild(setEl(s, showFlags));
+  for (const s of sets) {
+    if (/grand final.*reset/i.test(s.roundText)) wrap.appendChild(el('div', 'oc-reset-label', 'Reset'));
+    wrap.appendChild(setEl(s, showFlags));
+  }
   col.appendChild(wrap);
   return col;
 }
@@ -87,6 +90,10 @@ export function render(stage, model) {
     return !(model.tournament?.state === 'completed' && /reset/i.test(s.roundText)
       && s.state === 'upcoming' && !s.winner && s.p1?.score == null && s.p2?.score == null);
   }).sort((a, b) => a.round - b.round);
+
+  if (!winners.length && !losers.length && !grandFinal.length) {
+    throw new Error('No displayable bracket match');
+  }
 
   // A full double-elimination cut has 2, 2, 1 and 1 matches on the losers side.
   const singleElim = losers.length === 0 && model.bracketType !== 'DOUBLE_ELIMINATION';

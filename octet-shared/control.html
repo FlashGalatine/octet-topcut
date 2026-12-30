@@ -4,11 +4,12 @@
   <meta charset="utf-8">
   <title>Octet — control</title>
   <style>
+    * { box-sizing: border-box; }
     :root { color-scheme: dark; }
     body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 20px; max-width: 620px; background: #12141a; color: #e9edf3; }
     h1 { font-size: 1.2rem; margin: 0 0 4px; }
     .sub { color: #8b95a9; font-size: .85rem; margin-bottom: 16px; }
-    fieldset { border: 1px solid #2a3040; border-radius: 10px; margin: 0 0 14px; padding: 12px 14px; }
+    fieldset { min-width: 0; border: 1px solid #2a3040; border-radius: 10px; margin: 0 0 14px; padding: 12px 14px; }
     legend { color: #8b95a9; font-size: .78rem; letter-spacing: 1px; text-transform: uppercase; padding: 0 6px; }
     label { display: block; font-size: .82rem; color: #b7c0d0; margin-bottom: 4px; }
     input[type=text], input[type=number], select {
@@ -17,7 +18,7 @@
     }
     .row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
     .row > * { flex: 1; min-width: 0; }
-    .row .grow2 { flex: 2; }
+    .row .grow2 { flex: 5; }
     button {
       padding: 9px 14px; border-radius: 8px; border: 1px solid #3a4560;
       background: #253049; color: #e9edf3; font: inherit; cursor: pointer; white-space: nowrap;
@@ -37,13 +38,28 @@
     .banner { display: none; background: #4a2030; border: 1px solid #7a3448; color: #ffd7de; padding: 9px 12px; border-radius: 8px; margin-bottom: 14px; font-size: .85rem; }
     body.no-sidecar .banner { display: block; }
     .hint { color: #7f8aa0; font-size: .76rem; margin-top: 4px; }
+    button { min-width: max-content !important; }
+    .row label { flex: 1 0 140px; }
+    .hint, .sub, legend { color: #aeb9ce; }
+    .status, .err, .preview, #connection { overflow-wrap: anywhere; }
+    #connection, .edits, #queue { color: #f5c451; font-size: .82rem; }
+    #connection { margin: 4px 0 10px; }
+    #connection.online { color: #8ae0c1; }
+    input.edited { border-color: #f5c451; }
+    .pill.off { background: #aeb9ce; }
+    @media (max-width: 450px) {
+      body { padding: 12px; }
+      fieldset { padding: 8px 10px; }
+      .row > div { flex-basis: 150px; }
+      .row button { padding-inline: 9px; }
+    }
   </style>
 </head>
 <body>
   <h1>Octet — control</h1>
-  <div class="sub">Drives the <b>Octet Command</b> action over Streamer.bot's WebSocket. The sidecar does the fetching.</div>
-
-  <div class="banner" id="banner">Sidecar isn't responding. Start it: <code>npm run sidecar</code> (or the <b>Octet Sidecar Start</b> action). The overlay still shows the last pushed state.</div>
+  <div id="connection" role="status">Connecting to Streamer.bot…</div>
+  <div id="queue" role="status"></div>
+  <div class="banner" id="banner">The sidecar missed two status requests. Check the helper and its profile log.</div>
 
   <fieldset>
     <legend>Tournament</legend>
@@ -52,6 +68,7 @@
       <input type="text" id="url" class="grow2" placeholder="https://www.start.gg/tournament/<t>/event/<e>" autocomplete="off">
       <button id="setUrl" class="primary">Set</button>
     </div>
+    <div class="edits" id="urlState" role="status"></div>
     <div class="row" style="margin-top:10px">
       <button id="start">▶ Start polling</button>
       <button id="stop" class="warn">■ Stop</button>
@@ -76,7 +93,7 @@
       </div>
       <div>
         <label for="interval">Poll interval (seconds)</label>
-        <input type="number" id="interval" min="15" max="3600" step="5" value="30">
+        <input type="number" id="interval" min="15" max="3600" step="1" value="30">
       </div>
     </div>
     <div class="checks" style="margin-top:12px">
@@ -87,133 +104,19 @@
       <input type="text" id="phase" class="grow2" placeholder="e.g. Top 8  ·  leave blank for the final phase" autocomplete="off">
       <button id="setPhase">Apply</button>
     </div>
+    <div class="edits" id="phaseState" role="status"></div>
     <div class="hint">Auto picks bracket for elimination, grid for round-robin, list otherwise.</div>
   </fieldset>
 
   <fieldset>
     <legend>Status</legend>
     <div class="status" id="status">Connecting…</div>
-    <div class="err" id="err"></div>
+    <div class="err" id="err" role="alert"></div>
     <div class="preview" id="preview" style="margin-top:8px">No payload yet.</div>
   </fieldset>
 
   <script src="update-order.js"></script>
-  <script>
-  (function () {
-    'use strict';
-    var q = new URLSearchParams(location.search);
-    var WS_URL = window.__SB_WS_URL || (q.get('sbport') ? 'ws://127.0.0.1:' + q.get('sbport') + '/' : 'ws://127.0.0.1:8080/');
-    var acceptUpdate = window.octetUpdateOrder();
-    var CMD_ACTION = 'Octet Command';
-    var SYNC_ACTION = 'Octet Push';
-    var ws = null, id = 0, subId = null, lastStatusAt = 0, startedAt = Date.now();
-
-    function $(x) { return document.getElementById(x); }
-    function focused(el) { return document.activeElement === el; }
-
-    function connect() {
-      ws = new WebSocket(WS_URL);
-      ws.onopen = function () {
-        subId = String(++id);
-        ws.send(JSON.stringify({ request: 'Subscribe', id: subId, events: { general: ['Custom'] } }));
-        setTimeout(function () {
-          doAction(SYNC_ACTION, { reason: 'control-connect' });
-          send('status');
-        }, 150);
-      };
-      ws.onmessage = function (evt) {
-        var m; try { m = JSON.parse(evt.data); } catch (e) { return; }
-        if (!(m && m.event && m.event.source === 'General' && m.event.type === 'Custom')) return;
-        var d = m.data;
-        if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { return; } }
-        if (!d || typeof d !== 'object') return;
-        if (d.type === 'octet:command' && d.command === '__status') {
-          var s; try { s = JSON.parse(d.value); } catch (e) { return; }
-          onStatus(s);
-        } else if (d.type === 'octet:update' && acceptUpdate(d)) {
-          onUpdate(d);
-        }
-      };
-      ws.onclose = function () { setTimeout(connect, 2000); };
-      ws.onerror = function () {};
-    }
-
-    function doAction(name, args) {
-      if (!ws || ws.readyState !== 1) return;
-      ws.send(JSON.stringify({ request: 'DoAction', id: String(++id), action: { name: name }, args: args || {} }));
-    }
-    function send(command, value) {
-      var args = { command: command };
-      if (value !== undefined) args.value = value;
-      doAction(CMD_ACTION, args);
-    }
-
-    function onStatus(s) {
-      lastStatusAt = Date.now();
-      document.body.classList.remove('no-sidecar');
-      var on = !!s.polling;
-      // Auto-scheduling shows as a third polling state: WAITING while sleeping
-      // for the start time, and an explanation when it stopped itself.
-      var auto = s.auto || {};
-      var waiting = on && auto.waitingUntil;
-      var pill = document.createElement('span');
-      pill.className = 'pill ' + (on ? 'on' : 'off');
-      pill.textContent = waiting ? 'WAITING' : on ? 'POLLING' : 'STOPPED';
-      var line = $('status');
-      line.replaceChildren(pill);
-      if (waiting) {
-        line.append(' next poll ' + new Date(auto.waitingUntil).toLocaleTimeString());
-        if (auto.startAt) line.append(' (starts ' + new Date(auto.startAt).toLocaleString() + ')');
-      } else if (auto.stopped === 'completed') {
-        line.append(' event complete');
-      }
-      line.append(' · platform ', bold(s.platform || '—'), ' · format ', bold(s.resolvedFormat || s.format || '—'));
-      if (s.phaseName) line.append(' · phase ', bold(s.phaseName));
-      if (s.lastPollAt) line.append(' · last poll ' + new Date(s.lastPollAt).toLocaleTimeString());
-      $('err').textContent = (s.selectionPending ? 'Selection pending. ' : '') + (s.lastError || '');
-      if (!focused($('url')) && s.url) $('url').value = s.url;
-      if (!focused($('interval')) && s.intervalMs) $('interval').value = Math.round(s.intervalMs / 1000);
-      if (!focused($('format')) && s.format) $('format').value = s.format;
-      if (document.activeElement !== $('flags')) $('flags').checked = s.showFlags !== false;
-      if (s.auto && document.activeElement !== $('autosched')) $('autosched').checked = !!auto.enabled;
-    }
-
-    function bold(value) {
-      var label = document.createElement('b');
-      label.textContent = String(value);
-      return label;
-    }
-
-    function onUpdate(p) {
-      var preview = $('preview');
-      preview.replaceChildren('format ', bold(p.format || '—'), ' · ',
-        String((p.tournament && p.tournament.name) || '(no tournament)'),
-        ' · ' + (p.standings ? p.standings.length : 0) + ' placements',
-        ' · ' + (p.sets ? p.sets.length : 0) + ' sets');
-      if (p.standings && p.standings[0]) preview.append(' · leader: ', bold(p.standings[0].name || '—'));
-    }
-
-    // Wire the controls.
-    $('setUrl').onclick = function () { send('setUrl', $('url').value.trim()); };
-    $('start').onclick = function () { send('start'); };
-    $('stop').onclick = function () { send('stop'); };
-    $('pollNow').onclick = function () { send('pollNow'); };
-    $('format').onchange = function () { send('setFormat', $('format').value); };
-    $('flags').onchange = function () { send('setFlags', $('flags').checked); };
-    $('autosched').onchange = function () { send('setAutoSchedule', $('autosched').checked); };
-    $('interval').onchange = function () { send('setInterval', String((parseInt($('interval').value, 10) || 30) * 1000)); };
-    $('setPhase').onclick = function () { send('setPhase', $('phase').value.trim()); };
-
-    // Sidecar heartbeat — poll status; flag the banner if it goes quiet.
-    setInterval(function () { send('status'); }, 4000);
-    // Banner when the sidecar is quiet — whether it went away or was never there
-    // (falls back to page-load time so a missing sidecar surfaces too).
-    setInterval(function () {
-      if (Date.now() - (lastStatusAt || startedAt) > 6000) document.body.classList.add('no-sidecar');
-    }, 1000);
-
-    connect();
-  })();
-  </script>
+  <script src="transport.js"></script>
+  <script src="control.js"></script>
 </body>
 </html>

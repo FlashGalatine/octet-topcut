@@ -3,7 +3,7 @@
 // started yet. Ties render their true placement (two 3rds, four 5ths); podium
 // rows (1/2/3) get an accent via the .oc-place-N class.
 
-import { el, flagText, nameEl } from './util.js';
+import { el, flagEl, nameEl } from './util.js';
 
 export function render(stage, model) {
   const showFlags = model.showFlags !== false;
@@ -21,8 +21,7 @@ export function render(stage, model) {
   for (const s of standings.slice(0, 8)) {
     const li = el('li', `oc-row oc-place-${s.placement}`);
     li.appendChild(el('span', 'oc-place', String(s.placement)));
-    const f = flagText(s.flag, showFlags);
-    li.appendChild(el('span', 'oc-flag', f)); // kept (empty) so columns align
+    li.appendChild(flagEl('span', s.flag, showFlags));
     li.appendChild(nameEl(s.name));
     ol.appendChild(li);
   }
