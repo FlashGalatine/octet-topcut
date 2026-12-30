@@ -25,7 +25,7 @@ for bracket coverage, chat permissions and the off-air installation checklist.
 | `octet-shared/transport.js` + `panel-core.js` | the shared WebSocket client and scene relay (raw WS, no CDN — works offline in OBS CEF) |
 | `octet-shared/control.html` + `control.js` | operator controls for the event URL, polling, format and flags |
 | `octet-sidecar.mjs` + `octet-delivery.mjs` + `octet-state.mjs` | the Node poller — fetches start.gg, pushes `octet:update` |
-| `platforms/` | data providers (`startgg` + stubs); [add one](docs/THEMING.md#3-add-a-provider) |
+| `platforms/` | data providers (`startgg` + stubs); [add one](docs/THEMING.md#3-add-a-provider-a-new-data-source) |
 | `actions/*.cs` | the three Streamer.bot C# actions |
 
 Only runtime dependency anywhere is `ws`. Nothing from npm ships to the browser.
@@ -156,7 +156,7 @@ pages rotate every ten seconds and display their position.
 or set `startggApiKey` for the official API — higher rate limits, private events).
 Octet targets the **final phase** (the top cut) automatically; override with
 `phaseName`. `roundone` / `tourneybot` are declared stubs; Challonge and Matcherino
-are planned drop-ins — see [docs/THEMING.md](docs/THEMING.md#3-add-a-provider).
+are planned drop-ins — see [docs/THEMING.md](docs/THEMING.md#3-add-a-provider-a-new-data-source).
 
 An unmatched phase falls back to the last returned phase. The dock receives
 both names and a warning. A missing or inconsistent page leaves the previous
