@@ -529,7 +529,12 @@ function dispatch(name, value) {
       try { validateUrl(next); } catch (err) { return rejectCommand(err.message); }
       // A blank local selection cannot prove the bot received the last clear.
       // Reassert an explicit clear even after retries or a helper restart.
-      if (next && next === config.tournamentUrl) return pushStatus();
+      if (next && next === config.tournamentUrl) {
+        // Retry a failed atomic save without invalidating a good picture.
+        // The settings store still protects unreadable or damaged files.
+        if (storage.error) persist();
+        return pushStatus();
+      }
       invalidatePoll();
       delivery.discard();
       deliveryError = '';
