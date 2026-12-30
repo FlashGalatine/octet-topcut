@@ -131,6 +131,7 @@ query OctetGroupSets($id: ID!, $page: Int!) {
 
 export const startgg = {
   name: 'startgg',
+  implemented: true,
   displayName: 'start.gg',
 
   matches(input) {
