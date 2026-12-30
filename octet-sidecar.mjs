@@ -553,7 +553,9 @@ function dispatch(name, value) {
     case 'setUrl': {
       const next = strOrNull(value);
       try { validateUrl(next); } catch (err) { return rejectCommand(err.message); }
-      if (next === config.tournamentUrl) return pushStatus();
+      // A blank local selection cannot prove the bot received the last clear.
+      // Reassert an explicit clear even after retries or a helper restart.
+      if (next && next === config.tournamentUrl) return pushStatus();
       invalidatePoll();
       delivery.discard();
       deliveryError = '';
