@@ -8,6 +8,14 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.26] — 2026-12-29
+
+### Sprint 8 · Operator controls and OBS layouts
+
+- Preserve unsaved edits across status messages and reconnects. Show phase fallback, action failures and queue problems in the dock. Check the local port and bot greeting on both pages.
+- Swap the header and picture only after successful rendering. Split long pools into cards, rotate oversized views with a page counter, label played resets and support local flag styling.
+- Replace the sidecar, `overlay/` and `octet-shared/` together, including the new `control.js` and `transport.js`. Restart the helper, set the URL-encoded `instance` and `sbport` on both pages, then reload both. No action changes required.
+
 ## [1.0.24] — 2026-12-29
 
 ### Sprint 7 · start.gg data integrity
