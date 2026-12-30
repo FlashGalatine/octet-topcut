@@ -1,12 +1,17 @@
 # Changelog
 
 All notable changes to **Octet** are recorded here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the patch number
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The patch number
 tracks the repository's commit count at release time.
 
 Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
+
+The July entries report results recorded at the time. For the December
+series, Sprints 0–8 used isolated tests. Sprint 9 records the two off-air
+installations. See the [remediation plan](docs/REMEDIATION-PLAN.md) for
+which cases used real events and which used simulations.
 
 ## [1.0.31] — 2026-12-29
 
@@ -95,8 +100,7 @@ traceability.
 ### Added
 
 - **Auto start / stop polling around the event window** (`config.autoSchedule`,
-  default **on**). Polling now spends API calls only while the event is
-  actually running:
+  default **on**). This release reduced requests outside the event window.
   - A poll that returns `completed` pushes the final payload and then stops
     polling by itself — the final top cut stays on the overlay.
   - A poll that returns `upcoming` sleeps until the event's start.gg start time
@@ -109,13 +113,14 @@ traceability.
   epoch → ISO). New `setAutoSchedule` command and an `auto` block in
   `octet:status` (`eventState` / `startAt` / `waitingUntil` / `stopped`); the
   control page gains an "Auto start/stop" checkbox and a WAITING /
-  event-complete status readout. `verify` 59/59, render 13/13.
+  event-complete status readout. The original local run reported 59 verification
+  checks and 13 browser checks. This predates the expanded queue and provider tests.
   (`5e62222`, 2026-07-29)
 - **Top-cut trimming for full brackets.** When the final phase *is* the whole
   bracket (no dedicated Top 8 phase), start.gg returns every round;
   `keepLastRounds()` keeps the last 2 winners + 3 losers rounds (last 3 winners
-  for single elimination) so the tree stays a clean Top 8. A phase that is
-  already a top cut is returned untouched. (`33b487a`, 2026-07-24)
+  for single elimination). This omitted the first losers round of a standard
+  double-elimination Top 8. Sprint 2 corrected that behavior. (`33b487a`, 2026-07-24)
 
 ### Changed
 
@@ -148,8 +153,9 @@ Streamer.bot. (`97913c1`)
 - `panel-core` WebSocket transport, the `octet-sidecar` poller (guard port
   `:7498`), three dumb-cache C# actions, and an operator control page.
 
-Verified: `verify` 51/51, `verify:render` 13/13. Live-validated end to end
-against Evo 2024 and Solution to Sunday 11 through the full sidecar → SB →
-overlay chain.
+The original notes reported 51 verification checks, 13 browser checks and
+end-to-end trials with Evo 2024 and Solution to Sunday 11. The historical
+report does not identify the current installations or establish coverage of
+the later action, scheduling or pagination changes.
 
-[1.0.6]: https://github.com/FlashGalatine/octet-topcut/compare/97913c1...main
+[1.0.6]: https://github.com/FlashGalatine/octet-topcut/compare/97913c1...53893e2

@@ -5,18 +5,17 @@
 //   displayName      — human label
 //   matches(input)   — returns true if this provider should handle the input
 //   parseId(input)   — returns a tournament identifier string, or null
-//   fetchTopCut(id, config, originalUrl)
-//                    — returns Promise<{ tournamentName, state, format,
+//   fetchTopCut(id, config, originalUrl) honors config.signal when present
+//                    — returns Promise<{ tournamentName, state, startAt, format,
 //                        bracketType, phaseName, standings[], sets[], groups[] }>
 //                      (the normalized model — see docs/PROTOCOL.md).
 //
 // Order matters for `detectPlatform` — first match wins. URL-host-specific
 // providers come first; add any loose bare-string providers last.
 //
-// Adding a service: drop a module into this folder, import it here, append it to
-// PLATFORMS. No other code changes required. Matcherino / Challonge
-// (standings-only → the list format) are planned drop-ins; roundone / tourneybot
-// ship as declared-but-unimplemented stubs.
+// start.gg is implemented. Round One and TourneyBot are placeholders.
+// Check URL selection, cancellation, normalization and both pages as described
+// in docs/THEMING.md before exposing another provider.
 
 import { startgg } from './startgg.js';
 import { roundone } from './roundone.js';

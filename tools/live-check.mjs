@@ -1,19 +1,14 @@
-// Dev-only live check — runs the real provider against a real tournament URL and
-// prints the normalized octet model, so you can confirm the fetch/normalize path
-// (and eyeball placements/flags) without Streamer.bot or a browser. Not part of
-// `npm run verify` (which is fully offline). This is the authoritative
-// self-consistency check: it exercises the same GraphQL the overlay renders from.
-//
-//   node tools/live-check.mjs "https://www.start.gg/tournament/<t>/event/<e>"
-//   STARTGG_API_KEY=... node tools/live-check.mjs <url> [format]
-//
-// The optional second arg forces a format (auto|bracket|grid|list).
+// Optional live provider check. This sends real requests and prints event data.
+// It bypasses the helper, Streamer.bot and OBS. Keep the output private.
+//   node tools/live-check.mjs "https://www.start.gg/tournament/<t>/event/<e>" [format]
+// Set STARTGG_API_KEY for the documented API or OCTET_PHASE for a phase override.
+// This standalone tool does not read the installed instance profile or config.
 
 import { detectPlatform } from '../platforms/index.js';
 
 const url = process.argv[2] || process.env.OCTET_URL;
 const format = (process.argv[3] || 'auto').toLowerCase();
-if (!url) { console.error('usage: node tools/live-check.mjs <tournament-or-event-url> [format]'); process.exit(1); }
+if (!url || !['auto', 'bracket', 'grid', 'list'].includes(format)) { console.error('usage: node tools/live-check.mjs <tournament-or-event-url> [format]'); process.exit(1); }
 
 const apiKey = process.env.STARTGG_API_KEY || null;
 const platform = detectPlatform(url);
@@ -22,7 +17,7 @@ if (!platform) { console.error('Unrecognized tournament URL: ' + url); process.e
 try {
   const id = platform.parseId(url);
   const model = await platform.fetchTopCut(id, { startggApiKey: apiKey, format, phaseName: process.env.OCTET_PHASE || null, showFlags: true }, url);
-  console.log('provider    :', platform.name, apiKey ? '(authenticated)' : '(keyless public proxy)');
+  console.log('provider    :', platform.name, apiKey ? '(developer API)' : '(undocumented website endpoint)');
   console.log('tournament  :', model.tournamentName);
   console.log('state       :', model.state, '| phase:', model.phaseName, '| format:', model.format, '| bracketType:', model.bracketType);
   console.log('standings   :', model.standings.length);

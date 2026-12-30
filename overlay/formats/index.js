@@ -1,7 +1,6 @@
-// Format registry — the second extension axis (after providers). Each format is
-// a render(stageEl, model) function; octet.js clears #stage, tags it
-// `fmt-<name>`, and delegates. Add a format: write ./<name>.js exporting
-// `render`, import it here, add it to FORMATS. See docs/THEMING.md.
+// Each renderer receives a detached stage and the octet:update payload.
+// The page, controls and provider also validate format names. See docs/THEMING.md
+// before extending the three supported views.
 
 import { render as bracket } from './bracket.js';
 import { render as grid } from './grid.js';

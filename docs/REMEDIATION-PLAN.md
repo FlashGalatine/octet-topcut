@@ -57,6 +57,10 @@ Use one **blocking** action queue per installation for `Octet Command` and `Octe
 
 ## Sprint plan
 
+**Sprint 11 release verification.** The setup, protocol, provider guidance and styling examples now describe the delivered behavior. Checked the headers of all three actions and the package version on both provider routes. The verification suite parses the wire examples, exercises a command and a replay, and compares status fields with the running helper. Inspected four new synthetic previews before replacing the tracked images, including a connected dock with scheduling enabled.
+
+An extracted package passed the offline demo, both pinned page links against an isolated mock, production-only startup, disabled fixtures and the action setup checks. Both npm audits found zero vulnerabilities. The browser suite passed 88 checks and the Windows harness compiled all three actions. The two real installations and the limits of historical coverage are recorded below. Sprint 10 remains deferred across the family.
+
 **Sprint 9 completed with 1.0.31.** The operator approved the OBS layouts, automatic helper launch on each profile, separate tournament data, disabled chat and synthetic coverage for cases unavailable live. The Windows harness exercised the pasted actions, including the chat filter, quiet status probes, failed pushes and a missing dependency. No live chat commands or aliases were bound.
 
 Both Streamer.bot 1.0.7 installations passed off-air checks in turn. Each ran a dedicated blocking queue, served all 13 checked page assets, launched its own helper and rejected the wrong instance. Checked duplicate launch, restart, saved-state isolation, typed switches, polling, failed push recovery, reload, replay and clear. The optional NFC theme and the stock styling were verified in temporary OBS scenes. Both saved replays were empty at the end. The original scene and unrelated services were restored. No permanent source was added.
@@ -65,7 +69,7 @@ The website route returned two completed double-elimination events. Each had a q
 
 **Sprint 8 update.** The scene and dock share a loopback transport and validate replay before displaying it. Local tests cover edits, acknowledgements, disconnects, paging, recovery and local flag selectors. The operator approved the layouts. StreamKit carries the optional theme in a separate review. Permanent scene placement remains an operator choice.
 
-**Sprint 7 update.** Both simulated start.gg transports now reject incomplete responses, follow continuations and distinguish played points and known live states. The helper reports phase fallback and bounds the request count. Real query cost, labels, phase order and disqualifications still need provider evidence.
+**Sprint 7 update.** Both simulated start.gg transports now reject incomplete responses, follow continuations and distinguish played points and known live states. The helper reports phase fallback and bounds the request count. Sprint 9 checked labels and phase order on two real events. Exact provider-side costs and a confirmed disqualification remain unverified.
 
 **Sprint 6 update.** The helper now requires a private instance profile. Simulations cover a reused endpoint, pending results, a silent peer, duplicate launches, damaged settings and a failed file replacement. Both names and startup behaviors were verified in Sprint 9.
 
