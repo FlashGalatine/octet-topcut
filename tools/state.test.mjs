@@ -192,6 +192,32 @@ test('interrupted replace preserves the original, reports failure and later save
   }, { execArgv: ['--require', './tools/interrupt-save.cjs'] });
 });
 
+for (const next of ['https://www.start.gg/tournament/test/event/b', '']) {
+  test('repeating a ' + (next ? 'selection' : 'clear') + ' retries an interrupted save and survives restart', async () => {
+    const old = 'https://www.start.gg/tournament/test/event/a';
+    await session(async ({ wire, helper, path, settings, send }) => {
+      const failed = await send('setUrl', next, s => !!s.storageError);
+      assert.equal(failed.url, next || null);
+      assert.equal((await settings()).tournamentUrl, old);
+      const at = wire.mark();
+      await send('setUrl', next, s => !s.storageError, 2000);
+      const saved = await settings();
+      assert.equal(saved.tournamentUrl, next || null);
+      assert.equal(saved.autoStart, false);
+      if (next) assert.ok(!wire.events.slice(at).some(m => m.type === 'octet:update'));
+      await stopChild(helper);
+      const mark = wire.mark();
+      const restarted = startSidecar(path);
+      try {
+        const fresh = await wire.status(mark);
+        assert.equal(fresh.url, next || null);
+        assert.equal(fresh.polling, false);
+        assert.equal(fresh.storageError, '');
+      } finally { await stopChild(restarted); }
+    }, { config: { tournamentUrl: old }, execArgv: ['--require', './tools/interrupt-save.cjs'] });
+  });
+}
+
 test('missing settings seed safe defaults only after the profile is valid', async () => {
   await isolated(async ({ path, run }) => {
     await rm(path);

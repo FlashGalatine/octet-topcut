@@ -1,9 +1,13 @@
 import { strict as assert } from 'node:assert';
-import { client, startMock, stopChild, waitFor } from './test-kit.mjs';
+import { HTTP_PORT, client, startMock, stopChild, waitFor } from './test-kit.mjs';
 
 const mock = await startMock();
 const a = await client(), b = await client();
 try {
+  const landing = await (await fetch('http://127.0.0.1:' + HTTP_PORT + '/')).text();
+  assert.match(landing, /scene-only/i);
+  assert.match(landing, /href="\/mock\/fixture"/);
+  assert.doesNotMatch(landing, /npm run sidecar/);
   const receipt = async key => waitFor(() => a.replies.get(key), 'action reply');
   assert.equal((await receipt(a.action('Unknown'))).status, 'error');
   const sent = { type: 'octet:update', format: 'list', standings: [] };

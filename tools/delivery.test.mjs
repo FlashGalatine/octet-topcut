@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { session } from './session.mjs';
 import { provider } from './provider.mjs';
-import { client, statusOf } from './test-kit.mjs';
+import { client, statusOf, startSidecar, stopChild, waitFor } from './test-kit.mjs';
 
 const stub = 'stub:platforms/fixtures/stub-result.json';
 const load = () => readFile(stub.slice(5), 'utf8').then(JSON.parse);
@@ -54,7 +54,7 @@ test('a new URL clears stored results, identical URL retains them and failures n
 
 test('phase and format each fetch once while stopped without changing intent', async () => {
   const api = await provider(() => ({ data: { event: {
-    name: 'Test', state: 2, standings: { nodes: [] },
+    id: 11, name: 'Test', state: 2, standings: { nodes: [] },
     phases: [{ id: 1, name: 'Pools' }, { id: 2, name: 'Finals' }],
   } } }));
   try {
@@ -181,3 +181,42 @@ test('delivery recognizes an echoed UTC timestamp when the host trims trailing z
     assert.deepEqual(sent, ['Octet Push', 'Octet Command']);
   } finally { outbox.disconnected(); }
 });
+
+for (const restart of [false, true]) {
+  test('an explicit empty selection retries a refused clear' + (restart ? ' after restart' : ''), async () => {
+    await withFixture(async ({ wire, helper, path, send, settings }) => {
+      const original = await send('pollNow', undefined, s => !!s.lastPollAt);
+      assert.equal(original.url, stub);
+      const before = await wire.next(0, d => d.type === 'octet:update' && d.standings.length > 0);
+      const failed = await send('setUrl', '', s => !!s.deliveryError?.includes('reconnect'));
+      assert.equal(failed.url, null);
+      await waitFor(async () => (await settings()).tournamentUrl === null, 'saved clear');
+      let replacement;
+      const replay = async () => {
+        const peer = await client();
+        try {
+          peer.action('Octet Push');
+          return await peer.next(0, d => d.type === 'octet:update');
+        } finally { peer.close(); }
+      };
+      try {
+        if (restart) {
+          await stopChild(helper);
+          const at = wire.mark();
+          replacement = startSidecar(path);
+          const cold = await wire.status(at);
+          assert.equal(cold.url, null);
+        }
+        assert.deepEqual(await replay(), before);
+        const at = wire.mark();
+        await send('setUrl', '  ');
+        const blank = await wire.next(at, d => d.type === 'octet:update' && d.tournament === null, 1500);
+        assert.deepEqual(blank.standings, []);
+        assert.deepEqual(await replay(), blank);
+        const fresh = await send('status');
+        assert.equal(fresh.polling, false);
+        assert.equal(fresh.deliveryError, '');
+      } finally { await stopChild(replacement); }
+    }, { mockEnv: { MOCK_REFUSE_CLEARS: '4' } });
+  });
+}

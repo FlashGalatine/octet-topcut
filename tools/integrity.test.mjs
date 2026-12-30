@@ -60,8 +60,8 @@ process.env.OCTET_TEST_PROVIDER = api.endpoint;
 await import('./local-fetch.cjs');
 test.after(() => api.close());
 const event = changes => ({ data: { event: model(changes) } });
-const sets = data => ({ data: { event: { sets: data } } });
-const groups = data => ({ data: { phase: { phaseGroups: data } } });
+const sets = data => ({ data: { event: { id: 11, sets: data } } });
+const groups = data => ({ data: { phase: { id: 1, phaseGroups: data } } });
 const phase = (reply, changes) => request => request.operationName === 'OctetEventPhases'
   ? event(changes) : reply(request);
 
