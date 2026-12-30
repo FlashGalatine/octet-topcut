@@ -38,6 +38,7 @@ import { resolve, dirname, relative, isAbsolute, sep } from 'node:path';
 import { lstatSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
+import { bounded } from './platforms/deadline.js';
 import { detectPlatform } from './platforms/index.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -70,7 +71,6 @@ let config = {
 
 let polling = false;
 let pollTimer = null;
-let pollInFlight = false;
 let consecutiveErrors = 0;
 let lastError = '';
 let lastPollAt = null;
@@ -80,7 +80,7 @@ let lastPayload = null; // last payload built, so config-only changes (flags) ca
 let platformName = null;
 let eventState = null; // last fetched tournament state (upcoming/in_progress/completed)
 let eventStartAt = null; // platform's advertised start time (ISO), when it has one
-let waitingUntil = null; // set while auto-scheduling sleeps for the start time
+let waitMode = null; // 'start' or 'undated' while the recurring timer owns a wait
 let autoStopped = null; // 'completed' after an automatic stop, for the status line
 
 let sbWs = null;
@@ -152,33 +152,87 @@ function truthy(v) {
 
 // ── Poll loop ─────────────────────────────────────────────────────────────────
 
+// The recurring timer owns the user's schedule. Single refreshes queue alongside
+// it, so a manual correction never turns on polling or cancels a scheduled wait.
+let generation = 0;
+let active = null;
+let pending = null;
+let nextPollAt = null;
+let retryAt = 0;
+let lastRequest = 0;
+let wake = null;
+
+function invalidatePoll() {
+  generation++;
+  active?.abort();
+  clearTimeout(pollTimer);
+  clearTimeout(wake);
+  pollTimer = wake = pending = nextPollAt = waitMode = null;
+}
+
 function startPolling() {
-  if (!config.tournamentUrl) { lastError = 'No tournament URL set'; pushStatus(); return; }
+  if (!config.tournamentUrl) return rejectCommand('No tournament URL set');
+  // An extra click must not turn a queued correction into recurring work.
+  if (polling && (active || pending)) return pushStatus();
   polling = true;
-  autoStopped = null; // manual (re)start always gets one fresh poll
+  autoStopped = null;
+  waitMode = null;
   persist();
   schedulePoll(0);
 }
 
 function stopPolling() {
   polling = false;
-  waitingUntil = null;
+  invalidatePoll();
   autoStopped = null;
-  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
   persist();
   pushStatus();
 }
 
 function schedulePoll(delayMs) {
-  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  clearTimeout(pollTimer);
+  nextPollAt = null;
   if (!polling) return;
-  pollTimer = setTimeout(() => { pollTimer = null; pollOnce(); }, delayMs);
+  nextPollAt = Math.max(Date.now() + delayMs, retryAt);
+  const due = () => {
+    const remaining = nextPollAt - Date.now();
+    if (remaining > 0) {
+      pollTimer = setTimeout(due, Math.min(remaining, 2147483647));
+    } else {
+      nextPollAt = pollTimer = waitMode = null;
+      queueFetch(false);
+    }
+  };
+  due();
+}
+
+function queueFetch(once) {
+  if (!config.tournamentUrl) return rejectCommand('No tournament URL set');
+  if (!once && !polling) return;
+  if (!pending || !once) pending = once ? 'once' : 'recurring';
+  flushFetch();
+}
+
+function flushFetch() {
+  if (!polling && pending === 'recurring') pending = null;
+  if (!pending || active || wake) return;
+  const network = !config.tournamentUrl.startsWith('stub:');
+  const earliest = network ? Math.max(lastRequest + 2000, retryAt) : 0;
+  const wait = earliest - Date.now();
+  if (wait > 0) {
+    wake = setTimeout(() => { wake = null; flushFetch(); }, Math.min(wait, 2147483647));
+    return;
+  }
+  const once = pending === 'once';
+  pending = null;
+  if (network) lastRequest = Date.now();
+  void pollOnce(once);
 }
 
 function nextDelay() {
-  if (!consecutiveErrors) return config.pollIntervalMs;
-  // Exponential backoff on consecutive failures, capped at 5 minutes.
-  return Math.min(config.pollIntervalMs * 2 ** Math.min(consecutiveErrors, 5), MAX_BACKOFF_MS);
+  const base = config.pollIntervalMs;
+  const backoff = Math.min(base * 2 ** Math.min(consecutiveErrors, 5), MAX_BACKOFF_MS);
+  return Math.max(base, backoff);
 }
 
 // Auto-scheduling: spend API calls only while the event is actually running.
@@ -187,7 +241,7 @@ function nextDelay() {
 // it has none), so polling resumes by itself once the event goes live. Errors
 // keep the normal backoff — a failed fetch says nothing about the event state.
 function nextDelayAuto() {
-  waitingUntil = null;
+  waitMode = null;
   if (!config.autoSchedule || consecutiveErrors) return nextDelay();
   if (eventState === 'completed') {
     polling = false;
@@ -202,46 +256,49 @@ function nextDelayAuto() {
     // MAX_WAIT_MS chunks a far-off start into cheap once-per-6h re-checks (also
     // catches organisers moving the date). No/passed start time → slow re-check.
     const wait = hasStart ? Math.min(untilStart, MAX_WAIT_MS) : Math.max(WAITING_POLL_MS, config.pollIntervalMs);
-    waitingUntil = new Date(Date.now() + wait).toISOString();
-    log(`event not started — ${hasStart ? `sleeping until ${waitingUntil} (start ${eventStartAt})` : `re-checking in ${Math.round(wait / 60000)} min (no start time from the platform)`}`);
+    waitMode = hasStart ? 'start' : 'undated';
+    log('event not started — waiting for ' + (hasStart ? 'the next start check' : 'a new start time'));
     return wait;
   }
   return nextDelay();
 }
 
-async function pollOnce() {
-  // Emit a status snapshot the moment a poll is requested (control-page liveness
-  // heartbeat expects a reply per command; a slow fetch would delay it).
-  pushStatus();
-  if (pollInFlight) return;
-  pollInFlight = true;
+async function pollOnce(once) {
+  const snapshot = { ...config };
+  const token = generation;
+  const work = new AbortController();
+  active = work;
   try {
-    const result = await fetchCurrent();
-    if (!config.tournamentUrl) return;
+    const result = await bounded(work.signal, 45000, 'Tournament poll timed out',
+      signal => fetchCurrent(snapshot, signal));
+    if (token !== generation) return;
+    const payload = buildPayload(result, snapshot.tournamentUrl);
+    const hash = hashPayload(payload);
     consecutiveErrors = 0;
     lastError = '';
     lastPollAt = new Date().toISOString();
     eventState = result.state || 'in_progress';
     eventStartAt = strOrNull(result.startAt);
-    const payload = buildPayload(result);
     lastPayload = payload;
-    const hash = hashPayload(payload);
     if (hash !== lastHash) {
       lastHash = hash;
       pushUpdate(payload);
-      log(`pushed update (${payload.format}, ${payload.sets.length} sets, ${payload.standings.length} standings)`);
     }
   } catch (err) {
-    if (!config.tournamentUrl) return;
+    if (token !== generation) return;
     consecutiveErrors++;
-    lastError = err?.message || String(err);
+    if (err.retryAt) retryAt = Math.max(retryAt, err.retryAt);
+    lastError = err?.message || 'Tournament request failed';
     lastPollAt = new Date().toISOString();
-    log(`poll failed (${consecutiveErrors}x): ${lastError}`);
+    log('poll failed: ' + lastError);
   } finally {
-    pollInFlight = false;
-    const delay = polling ? nextDelayAuto() : 0; // may auto-stop; must run before pushStatus
-    pushStatus();
-    schedulePoll(delay);
+    active = null;
+    if (token === generation) {
+      if (!once && polling) schedulePoll(nextDelayAuto());
+      if (once && polling && nextPollAt && nextPollAt < retryAt) schedulePoll(retryAt - Date.now());
+      pushStatus();
+    }
+    flushFetch();
   }
 }
 
@@ -283,8 +340,8 @@ function validateUrl(url) {
   }
 }
 
-async function fetchCurrent() {
-  const url = config.tournamentUrl;
+async function fetchCurrent(snapshot, signal) {
+  const url = snapshot.tournamentUrl;
   if (!url) throw new Error('No tournament URL set');
   if (url.startsWith('stub:')) {
     platformName = 'stub';
@@ -297,11 +354,11 @@ async function fetchCurrent() {
   platformName = platform.name;
   const id = platform.parseId(url);
   if (!id) throw new Error(`${platform.displayName}: could not parse a tournament id from that URL`);
-  return platform.fetchTopCut(id, config, url);
+  return platform.fetchTopCut(id, { ...snapshot, signal }, url);
 }
 
 // Wrap the normalized model into the octet:update wire payload (docs/PROTOCOL.md).
-function buildPayload(result) {
+function buildPayload(result, url) {
   const standings = (Array.isArray(result.standings) ? result.standings : [])
     .slice()
     .sort((a, b) => (a.placement ?? 999) - (b.placement ?? 999) || String(a.name || '').localeCompare(String(b.name || '')))
@@ -311,7 +368,7 @@ function buildPayload(result) {
     tournament: {
       name: result.tournamentName || '',
       platform: platformName,
-      url: config.tournamentUrl,
+      url,
       state: result.state || 'in_progress',
     },
     format: result.format || 'list',
@@ -439,6 +496,7 @@ function pushStatus() {
     phaseName: lastPayload?.phaseName ?? config.phaseName ?? null,
     showFlags: config.showFlags,
     lastPollAt,
+    nextPollAt: nextPollAt ? new Date(nextPollAt).toISOString() : null,
     lastError,
     intervalMs: config.pollIntervalMs,
     // Auto-scheduling snapshot: what the last poll said about the event and
@@ -447,7 +505,7 @@ function pushStatus() {
       enabled: config.autoSchedule,
       eventState,
       startAt: eventStartAt,
-      waitingUntil,
+      waitingUntil: waitMode && nextPollAt ? new Date(nextPollAt).toISOString() : null,
       stopped: autoStopped, // 'completed' | null
     },
   };
@@ -484,6 +542,9 @@ function dispatch(name, value) {
     case 'setUrl': {
       const next = strOrNull(value);
       try { validateUrl(next); } catch (err) { return rejectCommand(err.message); }
+      invalidatePoll();
+      consecutiveErrors = 0;
+      lastPollAt = null;
       config.tournamentUrl = next;
       lastHash = null;
       platformName = config.tournamentUrl ? (detectPlatform(config.tournamentUrl)?.name
@@ -503,26 +564,28 @@ function dispatch(name, value) {
     }
     case 'start': startPolling(); return;
     case 'stop': stopPolling(); return;
-    case 'pollNow':
-      if (!config.tournamentUrl) { lastError = 'No tournament URL set'; pushStatus(); return; }
-      if (!polling) { polling = true; autoStopped = null; persist(); }
-      schedulePoll(0);
-      return;
+    case 'pollNow': queueFetch(true); return;
     case 'setInterval':
       config.pollIntervalMs = clampInt(value, MIN_INTERVAL_MS, 3600000, config.pollIntervalMs);
       persist();
-      if (polling) schedulePoll(config.pollIntervalMs);
+      // Keep an advertised start (including the capped check) at its
+      // original deadline. Only an undated wait depends on the interval.
+      if (polling && nextPollAt && waitMode !== 'start') {
+        schedulePoll(waitMode === 'undated' ? Math.max(WAITING_POLL_MS, config.pollIntervalMs) : nextDelay());
+      }
       pushStatus();
       return;
     case 'setFormat': {
       const f = String(value ?? '').trim().toLowerCase();
-      if (VALID_FORMATS.includes(f)) config.format = f;
+      invalidatePoll();
+      config.format = f;
       lastHash = null; // format changes what the provider fetches — re-poll
       persist();
       if (polling) schedulePoll(0); else pushStatus();
       return;
     }
     case 'setPhase':
+      invalidatePoll();
       config.phaseName = strOrNull(value);
       lastHash = null;
       persist();
@@ -541,7 +604,7 @@ function dispatch(name, value) {
       persist();
       // Turning it off cancels a pending wait-for-start sleep and resumes the
       // normal cadence; turning it on takes effect at the next poll.
-      if (polling && !config.autoSchedule) { waitingUntil = null; schedulePoll(nextDelay()); }
+      if (polling && !config.autoSchedule && nextPollAt) { waitMode = null; schedulePoll(nextDelay()); }
       pushStatus();
       return;
     case 'status': pushStatus(); return;
@@ -577,7 +640,7 @@ async function main() {
   if (config.autoStart && config.tournamentUrl) startPolling();
   const shutdown = () => {
     log('shutting down');
-    if (pollTimer) clearTimeout(pollTimer);
+    invalidatePoll();
     try { sbWs?.close(); } catch {}
     process.exit(0);
   };

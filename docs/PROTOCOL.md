@@ -74,12 +74,12 @@ Relayed by `Octet Command`. The control page/Stream Deck send
 |---|---|---|
 | `setUrl` | tournament/event URL (test fixtures require `OCTET_ALLOW_STUB=1` and a local, in-repository JSON file) | select the source, or clear it to stop polling |
 | `start` / `stop` | — | start/stop polling (persisted as `autoStart`) |
-| `pollNow` | — | fetch once now |
+| `pollNow` | — | fetch once without enabling or rescheduling continuous polling |
 | `setInterval` | ms (floored 15 000) | poll cadence |
 | `setFormat` | `auto` \| `bracket` \| `grid` \| `list` | force/auto the display format (re-fetches) |
 | `setPhase` | phase name (blank = final phase) | override which phase is the top cut |
 | `setFlags` | `on`/`off`/`true`/`false` | show/hide country flags (re-pushes instantly) |
-| `setAutoSchedule` | `on`/`off` (default on) | auto start/stop: a poll that returns `completed` pushes the final payload then **stops polling**; one that returns `upcoming` **sleeps until the event's start time** (re-checking every 5 min without one, and at most every 6 h for far-off dates) and resumes normal polling when the event goes live. `start`/`pollNow` always force a fresh poll regardless. |
+| `setAutoSchedule` | `on`/`off` (default on) | auto start/stop: a poll that returns `completed` pushes the final payload then **stops polling**; one that returns `upcoming` **sleeps until the event's start time** (re-checking every 5 min without one, and at most every 6 h for far-off dates) and resumes normal polling when the event goes live. `start` and `pollNow` request fresh results subject to rate limits. |
 | `status` | — | request an `octet:status` snapshot |
 
 The sidecar normalizes command names without changing values. Invalid values
@@ -87,6 +87,12 @@ and unknown commands produce a diagnostic while retaining the last settings.
 The command action distinguishes chat triggers by their `commandId`.
 Keep chat unbound until the action filter and broadcaster/moderator restrictions
 are in place.
+
+A selection change cancels obsolete work. Stop also clears pending refreshes.
+Each provider request has a 10-second limit including the body. An entire poll,
+including pages and retries, has 45 seconds. Network polls start at least two
+seconds apart and honor a provider retry delay. Duplicate requests while busy
+coalesce. `nextPollAt` is the next recurring timer in UTC or null.
 
 ## `octet:status` — sidecar → control (ephemeral)
 
@@ -97,7 +103,7 @@ its own echo.
 ```jsonc
 { "type": "octet:status", "polling": true, "url": "…", "platform": "startgg",
   "format": "auto", "resolvedFormat": "bracket", "phaseName": "Top 8",
-  "showFlags": true, "lastPollAt": "…", "lastError": "", "intervalMs": 30000,
+  "showFlags": true, "lastPollAt": "…", "nextPollAt": "…", "lastError": "", "intervalMs": 30000,
   "auto": { "enabled": true, "eventState": "upcoming",
     "startAt": "2026-08-01T00:00:00.000Z", "waitingUntil": "2026-08-01T00:00:00.000Z",
     "stopped": null } }
