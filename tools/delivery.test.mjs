@@ -54,7 +54,7 @@ test('a new URL clears stored results, identical URL retains them and failures n
 
 test('phase and format each fetch once while stopped without changing intent', async () => {
   const api = await provider(() => ({ data: { event: {
-    name: 'Test', state: 2, standings: { nodes: [] },
+    id: 11, name: 'Test', state: 2, standings: { nodes: [] },
     phases: [{ id: 1, name: 'Pools' }, { id: 2, name: 'Finals' }],
   } } }));
   try {

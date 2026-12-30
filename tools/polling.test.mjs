@@ -7,7 +7,7 @@ import { waitFor } from './test-kit.mjs';
 
 const url = event => 'https://www.start.gg/tournament/test/event/' + event;
 const reply = (name, state = 2) => ({ data: { event: {
-  name, state, phases: [], standings: { nodes: [] },
+  id: 11, name, state, phases: [], standings: { nodes: [] },
 } } });
 const results = events => events.filter(d => d.type === 'octet:update' && d.tournament?.name);
 const polls = async (respond, exercise, options = {}) => {
@@ -128,7 +128,7 @@ test('whole-poll deadline covers sequential pages even if each response is timel
       r.data.event.phases = [{ id: 1, name: 'Top 8', bracketType: 'DOUBLE_ELIMINATION' }];
       return { ...r, wait: 370 };
     }
-    return { wait: 370, data: { event: { sets: {
+    return { wait: 370, data: { event: { id: 11, sets: {
       nodes: [{ id: variables.page, round: 1, state: 1, slots: [] }], pageInfo: { total: 4, totalPages: 4 },
     } } } };
   }, async ({ send, wire }) => {

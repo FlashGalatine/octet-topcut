@@ -127,9 +127,13 @@ let nextPollAt = null;
 let retryAt = 0;
 let lastRequest = 0;
 let wake = null;
+let startggProgress = {};
+let continuingAt = null;
 
 function invalidatePoll() {
   generation++;
+  startggProgress = {};
+  continuingAt = null;
   active?.abort();
   clearTimeout(pollTimer);
   clearTimeout(wake);
@@ -183,7 +187,7 @@ function flushFetch() {
   if (!polling && pending === 'recurring') pending = null;
   if (!pending || active || wake) return;
   const network = !config.tournamentUrl.startsWith('stub:');
-  const earliest = network ? Math.max(lastRequest + 2000, retryAt) : 0;
+  const earliest = network ? Math.max(lastRequest + 2000, retryAt, continuingAt ?? 0) : 0;
   const wait = earliest - Date.now();
   if (wait > 0) {
     wake = setTimeout(() => { wake = null; flushFetch(); }, Math.min(wait, 2147483647));
@@ -232,7 +236,9 @@ function nextDelayAuto() {
 async function pollOnce(once) {
   const snapshot = { ...config, startggApiKey: config.startggApiKey || strOrNull(process.env.STARTGG_API_KEY) };
   const token = generation;
+  snapshot.startggProgress = startggProgress;
   const work = new AbortController();
+  continuingAt = null;
   active = work;
   try {
     const result = await bounded(work.signal, 45000, 'Tournament poll timed out',
@@ -254,8 +260,15 @@ async function pollOnce(once) {
     }
   } catch (err) {
     if (token !== generation) return;
-    consecutiveErrors++;
     if (err.retryAt) retryAt = Math.max(retryAt, err.retryAt);
+    if (err.resumeAt) {
+      // This is still the same fetch. Preserve one-shot intent, replay and
+      // event state until every page is validated, or Stop cancels the work.
+      continuingAt = Math.max(retryAt, err.resumeAt);
+      queueFetch(once);
+      return;
+    }
+    consecutiveErrors++;
     lastError = /^(?:start\.gg\b|Tournament poll timed out|Could not load a valid JSON fixture|Local fixtures are disabled|Choose a local JSON fixture|Unsupported tournament URL)/i.test(err?.message)
       ? err.message : 'Tournament request failed';
     lastPollAt = new Date().toISOString();
@@ -263,7 +276,7 @@ async function pollOnce(once) {
   } finally {
     active = null;
     if (token === generation) {
-      if (!once && polling) schedulePoll(nextDelayAuto());
+      if (!once && polling && !continuingAt) schedulePoll(nextDelayAuto());
       if (once && polling && nextPollAt && nextPollAt < retryAt) schedulePoll(retryAt - Date.now());
       pushStatus();
     }
@@ -485,6 +498,7 @@ function publishStatus() {
     showFlags: config.showFlags,
     lastPollAt,
     nextPollAt: nextPollAt ? new Date(nextPollAt).toISOString() : null,
+    continuingAt: continuingAt ? new Date(continuingAt).toISOString() : null,
     lastError: deliveryError || lastError || storage.error,
     storageError: storage.error,
     deliveryError,
