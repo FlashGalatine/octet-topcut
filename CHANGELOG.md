@@ -8,6 +8,16 @@ Nothing was tagged between the initial release and 1.0.6, so that release
 collects every change in between. Commit hashes and landing dates are noted for
 traceability.
 
+## [1.0.31] — 2026-12-29
+
+### Sprint 9 · Actions and off-air rehearsal
+
+- Restrict command names and arguments from chat. Keep status probes quiet and report failed pushes. Check the launcher’s configured paths and dependencies before starting Node.
+- Add opt-in profile handoff and an option to ignore inherited API keys. Identify the installed package version on both start.gg routes.
+- Keep dense qualifying rounds in view. Put a reset after its grand final even if their round numbers match. Use spare space in smaller brackets for longer player tags.
+- Upgrade the sidecar, provider, overlay and shared files together. Recompile both bus actions and the launcher if used. Keep the bus actions on one blocking queue. Review the private profile, restart the helper and refresh both pages. Leave all chat triggers disabled unless separately configured and tested.
+- Verified on Windows with the Node suites, 88 browser checks and the C# harness. Both Streamer.bot 1.0.7 installations passed separate off-air rehearsals with OBS, including automatic helper launch, recovery and replay clearing. Two past double-elimination events used the website route. The keyed route, round robin and chat input used local simulations.
+
 ## [1.0.26] — 2026-12-29
 
 ### Sprint 8 · Operator controls and OBS layouts

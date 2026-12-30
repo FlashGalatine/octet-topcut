@@ -42,11 +42,19 @@
 
   /* ── Rows / bracket geometry ── */
   --octet-row-gap: 10px;
-  --octet-set-w: 290px;
+  --octet-set-w: var(--octet-short-cut-w, 290px);
   --octet-set-bg: rgba(23, 29, 42, 0.9);
   --octet-line: rgba(255, 255, 255, 0.14);
   --octet-winner-bar: var(--octet-accent);
   --octet-gap: 16px;
+}
+
+/* Use spare width for player tags in short double-elimination phases.
+   A Grand Final takes an extra column. Keep the usual Top 8 geometry and
+   allow themes to override --octet-set-w at any size. */
+:root:where(:has(.oc-losers):not(:has(.oc-col:nth-child(3)))),
+:root:where(:has(.oc-losers):not(:has(.oc-grandfinal, .oc-col:nth-child(4)))) {
+  --octet-short-cut-w: min(464px, calc((var(--octet-stage-w) - 116px) / 3));
 }
 
 * { box-sizing: border-box; }
@@ -134,8 +142,7 @@ html, body {
 .oc-name { display: flex; align-items: baseline; min-width: 0; overflow: hidden; white-space: nowrap; }
 .oc-name > * { overflow: hidden; text-overflow: ellipsis; }
 .oc-name .oc-sponsor { min-width: 0; padding-right: 0.25em; }
-.oc-name .oc-tag { flex: none; max-width: calc(100% - 0.25em); }
-.oc-name .oc-tag:only-child { max-width: 100%; }
+.oc-name .oc-tag { flex: none; max-width: 100%; }
 .oc-sponsor { color: var(--octet-muted); font-weight: 600; font-size: 0.72em; letter-spacing: 0.3px; }
 .oc-tag { font-weight: 700; }
 .oc-empty {

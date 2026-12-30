@@ -302,6 +302,22 @@ export async function verifyLayouts({ page, dock, push, check }) {
     (await page.locator('.oc-grandfinal .oc-col-sets').evaluate(el =>
       [...el.children].map(item => item.classList.contains('oc-set') ? 'set' : item.textContent).join('/'))) === 'set/Reset/set');
 
+  const small = topEight({ reset: true });
+  small.sets = small.sets.filter(s => s.round >= 2 || s.round <= -3);
+  small.sets[0].p1.name = 'Team | MorningGlory';
+  small.sets[0].p2.name = 'MidnightAstronauts';
+  const legible = await page.evaluate(detail => {
+    const draw = () => window.dispatchEvent(new CustomEvent('octet:update', { detail }));
+    draw();
+    const fits = [...document.querySelectorAll('.oc-tag,.oc-set')].every(el =>
+      el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth);
+    document.documentElement.style.setProperty('--octet-set-w', '315px');
+    const custom = document.querySelector('.oc-set').getBoundingClientRect().width === 315;
+    document.documentElement.style.removeProperty('--octet-set-w');
+    return custom && fits;
+  }, small);
+  check('shorter brackets have room for long player tags and respect explicit widths', legible);
+
   for (const format of ['bracket', 'grid', 'list']) {
     for (const showFlags of [true, false]) {
       const model = format === 'grid' ? poolUpdate(2, 4, showFlags) : { ...topEight({ showFlags }), format };
