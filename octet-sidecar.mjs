@@ -78,6 +78,7 @@ let selectionTime = Date.now();
 let lastStamp = 0;
 let deliveryError = '';
 let selectionPending = false;
+let phaseWarning = '';
 let statusTimer = null;
 const delivery = createDelivery(doAction, message => {
   deliveryError = message;
@@ -241,6 +242,7 @@ async function pollOnce(once) {
     lastPollAt = new Date().toISOString();
     eventState = result.state || 'in_progress';
     eventStartAt = strOrNull(result.startAt);
+    phaseWarning = result.phaseWarning || '';
     lastPayload = payload;
     selectionPending = false;
     if (hash !== lastHash || delivery.exhausted) {
@@ -366,6 +368,7 @@ function blankPayload() {
 // existing picture on screen until a real result replaces it.
 function refreshSelection() {
   selectionPending = !!config.tournamentUrl;
+  phaseWarning = '';
   lastPayload = null;
   lastHash = null;
   persist();
@@ -471,6 +474,9 @@ function publishStatus() {
     format: config.format,
     resolvedFormat: lastPayload?.format ?? null,
     phaseName: lastPayload?.phaseName ?? config.phaseName ?? null,
+    configuredPhase: config.phaseName,
+    resolvedPhase: lastPayload?.phaseName ?? null,
+    phaseWarning,
     showFlags: config.showFlags,
     lastPollAt,
     nextPollAt: nextPollAt ? new Date(nextPollAt).toISOString() : null,
@@ -528,6 +534,7 @@ function dispatch(name, value) {
       deliveryError = '';
       selectionPending = false;
       selectionTime = Math.max(Date.now(), lastStamp + 1, selectionTime + 1);
+      phaseWarning = '';
       lastPayload = null;
       consecutiveErrors = 0;
       lastPollAt = null;

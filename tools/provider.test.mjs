@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { readFile } from 'node:fs/promises';
 import { startgg } from '../platforms/startgg.js';
+import { page } from './provider-data.mjs';
 import { provider } from './provider.mjs';
 
 const fixture = async name => JSON.parse(await readFile('platforms/fixtures/startgg-' + name + '.json'));
@@ -13,7 +14,10 @@ const api = await provider(({ operationName, variables }) => {
   if (operationName === 'OctetEventPhases') {
     return { wait: 15, data: { event: mode === 'grid' ? roundRobin.event : event } };
   }
-  if (operationName === 'OctetPhaseGroups') return { data: { phase: { phaseGroups: { nodes: roundRobin.groups } } } };
+  if (operationName === 'OctetPhaseGroups') return { data: { phase: { phaseGroups: page(roundRobin.groups.map((g, i) => ({
+    ...g, id: i + 1, standings: page(g.standings.nodes),
+    sets: page(g.sets.nodes.map((set, j) => ({ ...set, id: j + 1 }))),
+  }))) } } };
   if (operationName !== 'OctetPhaseSets') throw new Error(operationName);
   const nodes = variables.page === 1 ? sets.slice(0, 5) : sets.slice(5);
   return { data: { event: { sets: { nodes, pageInfo: { total: 9, totalPages: 2 } } } } };

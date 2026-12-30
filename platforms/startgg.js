@@ -1,3 +1,4 @@
+import { readPages, validId, incomplete, requestBudget } from './startgg-pages.js';
 import { bounded } from './deadline.js';
 
 // start.gg provider — resolves an event, picks its final phase (the "top cut"),
@@ -26,8 +27,8 @@ import { flagEmojiForCountry } from './country-codes.js';
 const PUBLIC_ENDPOINT = 'https://www.start.gg/api/-/gql';
 const API_ENDPOINT = 'https://api.start.gg/gql/alpha';
 const DEFAULT_CLIENT_VERSION = '20';
-const SETS_PAGE_SIZE = 60;
-const SETS_MAX_PAGES = 4; // a single phase's bracket fits easily; safety cap only
+const SETS_PAGE_SIZE = 32;
+const reserve = requestBudget();
 const SF6_VIDEOGAME_ID = 43868; // disambiguates multi-event tournaments toward SF6
 
 // entrant.participants[].player.user.location.country is a full country NAME
@@ -69,7 +70,7 @@ query OctetEventPhases($slug: String!, $standingsPerPage: Int = 8) {
 // A single phase's sets — the bracket tree. `round` sign encodes bracket side
 // (positive = winners, negative = losers); `fullRoundText` labels it.
 const PHASE_SETS_QUERY = `
-query OctetPhaseSets($slug: String!, $pid: ID!, $page: Int = 1, $perPage: Int = 60) {
+query OctetPhaseSets($slug: String!, $pid: ID!, $page: Int = 1, $perPage: Int = 32) {
   event(slug: $slug) {
     id
     sets(page: $page, perPage: $perPage, sortType: STANDARD, filters: { phaseIds: [$pid] }) {
@@ -78,7 +79,6 @@ query OctetPhaseSets($slug: String!, $pid: ID!, $page: Int = 1, $perPage: Int = 
         fullRoundText
         round
         winnerId
-        displayScore
         state
         slots {
           entrant {${ENTRANT_FRAGMENT}}
@@ -90,27 +90,42 @@ query OctetPhaseSets($slug: String!, $pid: ID!, $page: Int = 1, $perPage: Int = 
   }
 }`;
 
-// A round-robin/pools phase's groups — each pool's standings + sets (for W-L).
+// Limit nested objects on the first pool page. Request only the unfinished
+// connection for a large group, without downloading its siblings again.
+const PAGE_FIELDS = 'pageInfo { page total perPage totalPages }';
+const POOL_STANDINGS = `
+  ${PAGE_FIELDS}
+  nodes { placement entrant {${ENTRANT_FRAGMENT}} }`;
+const POOL_SETS = `
+  ${PAGE_FIELDS}
+  nodes { id winnerId state slots { entrant { id } } }`;
 const PHASE_GROUPS_QUERY = `
-query OctetPhaseGroups($pid: ID!) {
+query OctetPhaseGroups($pid: ID!, $page: Int!) {
   phase(id: $pid) {
     id
-    name
-    phaseGroups(query: { perPage: 32, page: 1 }) {
+    phaseGroups(query: { perPage: 3, page: $page }) {
+      ${PAGE_FIELDS}
       nodes {
         id
         displayIdentifier
-        standings(query: { perPage: 32 }) {
-          nodes {
-            placement
-            entrant {${ENTRANT_FRAGMENT}}
-          }
-        }
-        sets(perPage: 200, sortType: STANDARD) {
-          nodes { winnerId state slots { entrant { id } } }
-        }
+        standings(query: { perPage: 16, page: 1 }) { ${POOL_STANDINGS} }
+        sets(perPage: 32, page: 1, sortType: STANDARD) { ${POOL_SETS} }
       }
     }
+  }
+}`;
+const GROUP_STANDINGS_QUERY = `
+query OctetGroupStandings($id: ID!, $page: Int!) {
+  phaseGroup(id: $id) {
+    id
+    standings(query: { perPage: 16, page: $page }) { ${POOL_STANDINGS} }
+  }
+}`;
+const GROUP_SETS_QUERY = `
+query OctetGroupSets($id: ID!, $page: Int!) {
+  phaseGroup(id: $id) {
+    id
+    sets(perPage: 32, page: $page, sortType: STANDARD) { ${POOL_SETS} }
   }
 }`;
 
@@ -163,7 +178,10 @@ export const startgg = {
     const event = data?.event;
     if (!event) throw new Error('start.gg: event not found (private, deleted, or wrong URL path)');
 
-    const phases = Array.isArray(event.phases) ? event.phases : [];
+    if (event.state == null || !Array.isArray(event.phases) ||
+        event.phases.some(p => !validId(p?.id) || typeof p.name !== 'string' || !p.name.trim()) ||
+        !Array.isArray(event.standings?.nodes) || !event.standings.nodes.every(validStanding)) incomplete('event data');
+    const phases = event.phases;
     const targetPhase = pickTargetPhase(phases, phaseOverride);
     const bracketType = targetPhase?.bracketType || null;
     const format = resolveFormat(formatPref, bracketType, !!targetPhase);
@@ -173,11 +191,18 @@ export const startgg = {
     let groups = [];
     if (targetPhase && format === 'bracket') {
       sets = await fetchPhaseSets(eventSlug, targetPhase.id, transport);
+      if (!sets.length && mapState(event.state) === 'completed') incomplete('completed bracket');
     } else if (targetPhase && format === 'grid') {
       groups = await fetchPhaseGroups(targetPhase.id, transport);
     }
 
-    return normalizeStartggTopCut({ event, targetPhase, bracketType, format, sets, groups });
+    const out = normalizeStartggTopCut({ event, targetPhase, bracketType, format, sets, groups });
+    const requested = String(phaseOverride || '').trim().toLowerCase();
+    if (requested && !out.phaseName?.toLowerCase().includes(requested)) {
+      out.phaseWarning = targetPhase ? 'Requested phase not found. Showing the last phase.'
+        : 'Requested phase not found. No phases are available.';
+    }
+    return out;
   },
 };
 
@@ -221,21 +246,31 @@ function entrantFlag(entrant) {
   return flagEmojiForCountry(country) || null;
 }
 
-function mapState(s) {
-  const str = String(s ?? '').toUpperCase();
-  if (str === 'COMPLETED' || Number(s) === 3) return 'completed';
-  if (str === 'CREATED' || Number(s) === 1) return 'upcoming';
-  return 'in_progress';
+function mapState(value) {
+  const name = String(value ?? '').trim().toUpperCase();
+  if (['COMPLETED', '3'].includes(name)) return 'completed';
+  if (['ACTIVE', 'IN_PROGRESS', '2'].includes(name)) return 'in_progress';
+  // Called, queued and unknown states cannot prove a match is on air.
+  return 'upcoming';
 }
 
-function normalizeStandings(nodes) {
+function natural(value) {
+  const n = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+function validStanding(row) {
+  return natural(row?.placement) > 0 && typeof row?.entrant?.name === 'string' && row.entrant.name.trim().length > 0;
+}
+
+function normalizeStandings(nodes, records) {
   return (Array.isArray(nodes) ? nodes : [])
-    .filter((n) => Number.isFinite(Number(n?.placement)) && n?.entrant?.name)
-    .map((n) => ({
-      placement: Number(n.placement),
-      name: String(n.entrant.name).trim(),
-      flag: entrantFlag(n.entrant),
-    }))
+    .filter(validStanding)
+    .map(({ placement, entrant }) => {
+      const row = { placement: Number(placement), name: entrant.name.trim(), flag: entrantFlag(entrant) };
+      if (records) Object.assign(row, records.get(String(entrant.id)) || { wins: 0, losses: 0 });
+      return row;
+    })
     .sort((a, b) => a.placement - b.placement || a.name.localeCompare(b.name));
 }
 
@@ -243,69 +278,55 @@ function setSide(slot, state) {
   const entrant = slot?.entrant;
   const name = String(entrant?.name || '').trim() || 'TBD';
   const raw = slot?.standing?.stats?.score?.value;
-  const score = (state !== 'upcoming' && raw != null && Number.isFinite(Number(raw))) ? Number(raw) : null;
-  return { name, score, flag: entrantFlag(entrant), entrantId: entrant?.id };
+  // Negative provider sentinels are not points. Avoid guessing a DQ label.
+  const score = state === 'upcoming' ? null : natural(raw);
+  return { name, score, flag: entrantFlag(entrant) };
 }
+
+const sameId = (a, b) => validId(a) && validId(b) && String(a) === String(b);
 
 function normalizeSets(sets) {
   return (Array.isArray(sets) ? sets : []).map((s, i) => {
     const state = mapState(s?.state);
     const slots = Array.isArray(s?.slots) ? s.slots : [];
-    const a = setSide(slots[0], state);
-    const b = setSide(slots[1], state);
-    let winner = 0;
-    if (state === 'completed' && s?.winnerId != null) {
-      if (a.entrantId != null && Number(s.winnerId) === Number(a.entrantId)) winner = 1;
-      else if (b.entrantId != null && Number(s.winnerId) === Number(b.entrantId)) winner = 2;
-    }
+    const winner = state === 'completed'
+      ? slots.slice(0, 2).findIndex(sl => sameId(sl?.entrant?.id, s.winnerId)) + 1 : 0;
     return {
       id: String(s?.id ?? i),
       roundText: String(s?.fullRoundText || '').trim(),
-      round: Number.isFinite(Number(s?.round)) ? Number(s.round) : 0,
+      round: Number.isSafeInteger(s?.round) ? s.round : 0,
       state,
       winner,
-      p1: { name: a.name, score: a.score, flag: a.flag },
-      p2: { name: b.name, score: b.score, flag: b.flag },
+      p1: setSide(slots[0], state),
+      p2: setSide(slots[1], state),
     };
   });
 }
 
-// Win-loss record per entrant id, from a pool's completed sets.
 function computeWinLoss(setNodes) {
-  const map = new Map();
-  for (const s of (Array.isArray(setNodes) ? setNodes : [])) {
-    if (Number(s?.state) !== 3 || s?.winnerId == null) continue;
-    const w = Number(s.winnerId);
-    for (const sl of (Array.isArray(s?.slots) ? s.slots : [])) {
-      const id = sl?.entrant?.id;
-      if (id == null) continue;
-      const rec = map.get(Number(id)) || { wins: 0, losses: 0 };
-      if (Number(id) === w) rec.wins++; else rec.losses++;
-      map.set(Number(id), rec);
+  const records = new Map();
+  for (const s of setNodes) {
+    if (mapState(s?.state) !== 'completed' || !Array.isArray(s.slots)) continue;
+    const ids = s.slots.map(slot => slot?.entrant?.id).filter(validId);
+    if (!ids.some(id => sameId(id, s.winnerId))) continue;
+    for (const id of ids) {
+      const record = records.get(String(id)) || { wins: 0, losses: 0 };
+      if (sameId(id, s.winnerId)) record.wins++;
+      else record.losses++;
+      records.set(String(id), record);
     }
   }
-  return map;
+  return records;
 }
 
 function normalizeGroups(groups) {
-  return (Array.isArray(groups) ? groups : []).map((g) => {
-    const setNodes = Array.isArray(g?.sets?.nodes) ? g.sets.nodes : (Array.isArray(g?.sets) ? g.sets : []);
-    const wl = computeWinLoss(setNodes);
-    const nodes = Array.isArray(g?.standings?.nodes) ? g.standings.nodes : (Array.isArray(g?.standings) ? g.standings : []);
-    const standings = nodes
-      .filter((n) => Number.isFinite(Number(n?.placement)) && n?.entrant?.name)
-      .map((n) => {
-        const rec = wl.get(Number(n.entrant.id)) || { wins: 0, losses: 0 };
-        return {
-          placement: Number(n.placement),
-          name: String(n.entrant.name).trim(),
-          flag: entrantFlag(n.entrant),
-          wins: rec.wins,
-          losses: rec.losses,
-        };
-      })
-      .sort((a, b) => a.placement - b.placement || a.name.localeCompare(b.name));
-    return { label: String(g?.displayIdentifier || '').trim() || 'Pool', standings };
+  return (Array.isArray(groups) ? groups : []).map(g => {
+    const sets = g?.sets?.nodes ?? g?.sets;
+    const records = computeWinLoss(Array.isArray(sets) ? sets : []);
+    return {
+      label: String(g?.displayIdentifier || '').trim() || 'Pool',
+      standings: normalizeStandings(g?.standings?.nodes ?? g?.standings, records),
+    };
   });
 }
 
@@ -392,51 +413,74 @@ async function resolveEventSlug(tournamentSlug, transport) {
     if (sf6.length === 1) chosen = sf6[0];
   }
   if (!chosen || !chosen.slug) {
-    const list = events.map((e) => `${e.name} → ${e.slug}`).join('; ');
-    throw new Error(`start.gg: tournament has multiple events — paste a specific event URL. Events: ${list}`);
+    throw new Error('start.gg: tournament has multiple events. Paste a specific event URL.');
   }
   return chosen.slug; // already "tournament/<t>/event/<e>"
 }
 
 async function fetchPhaseSets(slug, phaseId, transport) {
-  const nodes = [];
-  let page = 1;
-  let totalPages = 1;
-  while (page <= totalPages && page <= SETS_MAX_PAGES) {
+  const rows = await readPages('bracket sets', async page => {
     const data = await gql({
-      operationName: 'OctetPhaseSets',
-      query: PHASE_SETS_QUERY,
+      operationName: 'OctetPhaseSets', query: PHASE_SETS_QUERY,
       variables: { slug, pid: phaseId, page, perPage: SETS_PAGE_SIZE },
       ...transport,
     });
-    const conn = data?.event?.sets;
-    if (!conn || !Array.isArray(conn.nodes)) break;
-    nodes.push(...conn.nodes);
-    totalPages = Number(conn.pageInfo?.totalPages) || 1;
-    page++;
-  }
-  return nodes;
+    return data?.event?.sets;
+  });
+  checkSets(rows);
+  return rows;
 }
 
 async function fetchPhaseGroups(phaseId, transport) {
-  try {
+  const groups = await readPages('phase groups', async page => {
     const data = await gql({
-      operationName: 'OctetPhaseGroups',
-      query: PHASE_GROUPS_QUERY,
-      variables: { pid: phaseId },
-      ...transport,
+      operationName: 'OctetPhaseGroups', query: PHASE_GROUPS_QUERY,
+      variables: { pid: phaseId, page }, ...transport,
     });
-    const nodes = data?.phase?.phaseGroups?.nodes;
-    return Array.isArray(nodes) ? nodes : [];
-  } catch (error) {
-    if (transport.signal?.aborted || error.retryAt || /timed out|rate limit/i.test(error.message)) throw error;
-    return [];
+    if (data?.phase?.id != null && String(data.phase.id) !== String(phaseId)) incomplete('phase');
+    return data?.phase?.phaseGroups;
+  });
+  const results = [];
+  for (const group of groups) {
+    async function continuation(page, field, operationName, query) {
+      if (page === 1) return group[field];
+      const data = await gql({ operationName, query, variables: { id: group.id, page }, ...transport });
+      if (String(data?.phaseGroup?.id) !== String(group.id)) incomplete('pool identity');
+      return data.phaseGroup[field];
+    }
+    const standings = await readPages('pool standings',
+      page => continuation(page, 'standings', 'OctetGroupStandings', GROUP_STANDINGS_QUERY),
+      row => row?.entrant?.id);
+    const sets = await readPages('pool matches',
+      page => continuation(page, 'sets', 'OctetGroupSets', GROUP_SETS_QUERY));
+    if (!standings.every(validStanding)) incomplete('pool standings');
+    checkSets(sets);
+    results.push({ displayIdentifier: group.displayIdentifier, standings, sets });
+  }
+  return results;
+}
+
+function checkSets(rows) {
+  for (const row of rows) {
+    if (!Array.isArray(row.slots) || row.state == null || row.slots.length > 2 ||
+        row.slots.some(slot => !slot || (slot.entrant && !validId(slot.entrant.id)))) incomplete('match slots');
+    for (const slot of row.slots) {
+      const raw = slot.standing?.stats?.score?.value;
+      if (raw == null || natural(raw) !== null) continue;
+      if ((Number.isSafeInteger(raw) && raw < 0) || (typeof raw === 'string' && /^-\d+$/.test(raw))) continue;
+      incomplete('match score');
+    }
+    if (mapState(row.state) === 'completed' &&
+        (!row.slots.length || (row.winnerId != null && !row.slots.some(s => sameId(s.entrant?.id, row.winnerId))))) {
+      incomplete('completed match');
+    }
   }
 }
 
 // Apply a fresh request timeout to each page and each client-version retry.
 async function request(url, options, parent) {
   return bounded(parent, 10000, 'start.gg request timed out', async signal => {
+    reserve();
     const response = await fetch(url, { ...options, signal });
     const { status, ok, statusText } = response;
     if (status === 429 || (status === 503 && response.headers.has('retry-after'))) {

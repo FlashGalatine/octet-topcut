@@ -127,12 +127,18 @@ its own echo.
 ```jsonc
 { "type": "octet:status", "polling": true, "url": "…", "platform": "startgg",
   "format": "auto", "resolvedFormat": "bracket", "phaseName": "Top 8",
+  "configuredPhase": null, "resolvedPhase": "Top 8", "phaseWarning": "",
   "showFlags": true, "lastPollAt": "…", "nextPollAt": "…", "lastError": "", "intervalMs": 30000,
   "deliveryError": "", "storageError": "", "selectionPending": false,
   "auto": { "enabled": true, "eventState": "upcoming",
     "startAt": "2026-08-01T00:00:00.000Z", "waitingUntil": "2026-08-01T00:00:00.000Z",
     "stopped": null } }
 ```
+
+`configuredPhase` is the saved override or null. `resolvedPhase` names the
+last successfully fetched phase, or null if none was selected. `phaseWarning`
+explains a failed name match or an event without phases. The older `phaseName`
+field remains for compatibility.
 
 `storageError` reports a read-only recovery or a failed settings save.
 It remains visible independently of a subsequent successful poll.
@@ -167,3 +173,19 @@ Providers live in [`../platforms/`](../platforms) and register in
 [`index.js`](../platforms/index.js). Display formats live in
 [`../overlay/formats/`](../overlay/formats) and register in
 [`index.js`](../overlay/formats/index.js). See [THEMING.md](THEMING.md) to add either.
+
+### start.gg completeness
+
+The event request reads the Top 8 only. Brackets page by 32 sets. The initial
+pool query requests three groups, each with 16 standings and 32 matches.
+Continue the [group list](https://developer.start.gg/docs/examples/queries/phase-groups-in-phase/)
+and then each affected group's standings and [sets](https://developer.start.gg/docs/examples/queries/sets-in-phase-group/)
+independently. Within a connection, IDs determine uniqueness and first-seen
+order. Totals and page counts must stay consistent. A refusal, malformed
+response or limit aborts the poll before replacing the cache or auto-stopping.
+
+Only explicit in-progress states show as live. Zero is a score. Missing or
+negative values render without points. A winner requires a matching entrant
+ID on a completed match. The adapter does not infer disqualification from a
+negative number. Confirm live phase order, actual object costs, resets and
+disqualifications during provider rehearsal.
