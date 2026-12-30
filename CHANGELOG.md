@@ -13,6 +13,15 @@ series, Sprints 0–8 used isolated tests. Sprint 9 records the two off-air
 installations. See the [remediation plan](docs/REMEDIATION-PLAN.md) for
 which cases used real events and which used simulations.
 
+## [1.0.33] — 2026-12-29
+
+### Sprint 11 · Setup and release verification
+
+- Document profile switching, polling, replay, diagnostics, theming and both start.gg routes. Clarify historical test scope and identify the website endpoint when it refuses a query.
+- Replace the four screenshots with reviewed synthetic examples. Capture the dock only after a successful local poll. Check the documented JSON against the helper and replay bus during `npm run verify`.
+- Verified the extracted demo, production dependencies, profile templates, pinned dock and source, 88 browser checks and all three actions in the Windows harness. Sprint 9 records the separate off-air runs. No additional live provider or chat coverage is implied.
+- From 1.0.31, update package metadata and helper files together and restart the helper for the version and error message. The actions and browser behavior are unchanged. Existing C# actions need no recompilation.
+
 ## [1.0.31] — 2026-12-29
 
 ### Sprint 9 · Actions and off-air rehearsal
