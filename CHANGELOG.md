@@ -13,6 +13,17 @@ series, Sprints 0–8 used isolated tests. Sprint 9 records the two off-air
 installations. See the [remediation plan](docs/REMEDIATION-PLAN.md) for
 which cases used real events and which used simulations.
 
+## [1.0.48] — 2026-12-29
+
+### Pre-merge review corrections
+
+- Retry an explicit clear even after a helper restart. Retry a failed save when the same URL is submitted again. Keep the current selection when a provider has no working adapter.
+- Keep scheduled start checks through interval edits, coalesce repeated Start requests and preserve a later **Poll now**. Reject mismatched event pages and unplaceable bracket matches before updating replay or stopping.
+- Resume large grids within the rolling request limit. Recheck the event and pools before publishing. Show the continuation time in the dock and discard unfinished pages on Stop or a selection change.
+- Confirm submitted URL and phase values across disconnects and Push failures while protecting newer edits. Remove the incomplete helper command from the mock demo.
+- Regression coverage uses local test profiles and both simulated start.gg routes, including 24 pools of 16 entrants. The earlier off-air results apply to the builds identified below.
+- From 1.0.33, update the package, sidecar, provider and page files together. Restart the helper, reload the dock and refresh the OBS source off air. Recheck a saved selection and a repeated clear from a new viewer. The three C# actions are unchanged.
+
 ## [1.0.33] — 2026-12-29
 
 ### Sprint 11 · Setup and release verification
