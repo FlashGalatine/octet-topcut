@@ -127,6 +127,35 @@ test('wrong profile on connection and reconnect receives nothing and cannot muta
   });
 });
 
+test('automatic handoff preserves an unacknowledged result until its owner returns', async () => {
+  await isolated(async ({ peer, profileFile, run }) => {
+    await writeFile(profileFile, JSON.stringify({ ...profile, exitOnMismatch: true }));
+    const copies = [], wrong = [];
+    let count = 0;
+    peer.on('connection', socket => {
+      const n = count++;
+      socket.on('message', raw => {
+        if (n === 1) return wrong.push(raw);
+        const m = JSON.parse(raw);
+        socket.send(JSON.stringify({ status: 'ok', id: m.id }));
+        if (!n && m.request === 'Subscribe') {
+          socket.send(JSON.stringify({ event: { source: 'General', type: 'Custom' },
+            data: { type: 'octet:command', command: 'pollNow' } }));
+        }
+        if (m.action?.name === 'Octet Push') {
+          copies.push(m.args.octetPayload);
+          if (!n) socket.close();
+        }
+      });
+      socket.send(JSON.stringify({ request: 'Hello', info: { name: n === 1 ? 'Bravo' : 'Alpha' } }));
+    });
+    run();
+    await waitFor(() => copies.length === 2, 'redelivery to owner', 11000);
+    assert.equal(copies[0], copies[1]);
+    assert.deepEqual(wrong, []);
+  });
+});
+
 test('silent peer cannot trigger subscriptions and a duplicate launcher cannot take ownership', async () => {
   await isolated(async ({ run, peer, dir }) => {
     const path = join(dir, 'octet-sidecar.log');
@@ -166,7 +195,8 @@ test('unreadable config stays untouched and is reported to the owner', async () 
 
 test('invalid, conflicting or missing profile prevents startup before any connection', async () => {
   await isolated(async ({ profileFile, run, peer }) => {
-    for (const input of [null, {}, { ...profile, guardPort: 1 }, { ...profile, guardPort: GUARD_PORT + 1 }, { ...profile, sbPort: 'bad' }]) {
+    for (const input of [null, {}, { ...profile, guardPort: 1 }, { ...profile, guardPort: GUARD_PORT + 1 }, { ...profile, sbPort: 'bad' },
+      { ...profile, exitOnMismatch: 'false' }, { ...profile, allowEnvKey: 1 }]) {
       if (input === null) await rm(profileFile);
       else await writeFile(profileFile, JSON.stringify(input));
       const helper = run();
@@ -261,4 +291,43 @@ test('the same profile can restart cleanly with its own saved settings and guard
     assert.equal(peer.clients.size, 1);
     assert.equal(statuses[0].showFlags, false);
   });
+});
+
+test('an automatic launcher releases its guard on a named profile switch without sending to the other bot', async () => {
+  await isolated(async ({ peer, path, profileFile, run }) => {
+    await writeFile(profileFile, JSON.stringify({ ...profile, exitOnMismatch: true }));
+    const original = await readFile(path, 'utf8');
+    const sent = [];
+    let first = true;
+    peer.on('connection', socket => {
+      const owner = first;
+      first = false;
+      socket.on('message', raw => {
+        if (!owner) return sent.push(raw);
+        const m = JSON.parse(raw);
+        socket.send(JSON.stringify({ status: 'ok', id: m.id }));
+        if (m.args?.command === '__status') socket.close();
+      });
+      socket.send(JSON.stringify({ request: 'Hello', info: { name: owner ? 'Alpha' : 'Bravo' } }));
+    });
+    const helper = run();
+    await waitFor(() => !first, 'initial connection');
+    await Promise.race([once(helper, 'exit'), delay(5500, null, { ref: false })]);
+    await verdict(helper);
+    assert.equal(helper.exitCode, 0);
+    assert.deepEqual(sent, []);
+    assert.equal(await readFile(path, 'utf8'), original);
+  });
+});
+
+test('a shared workstation can opt out of the inherited provider key per profile', async () => {
+  const api = await provider(() => ({ status: 401 }));
+  try {
+    await session(async ({ send }) => {
+      const status = await send('pollNow', undefined, s => s.lastError);
+      assert.match(status.lastError, /start\.gg 401/);
+      assert.equal(api.calls.length, 1);
+    }, { profile: { allowEnvKey: false }, config: { tournamentUrl: 'https://www.start.gg/tournament/test/event/one' },
+      env: { STARTGG_API_KEY: 'fixture-key-only' }, api });
+  } finally { await api.close(); }
 });

@@ -180,7 +180,8 @@ function queueFetch(once) {
 }
 
 function flushFetch() {
-  if (!pending || active || wake) return;
+  // While the bot is away, keep the intent but spend no further provider calls.
+  if (!sbWs || !pending || active || wake) return;
   const network = !config.tournamentUrl.startsWith('stub:');
   const earliest = network ? Math.max(lastRequest + 2000, retryAt) : 0;
   const wait = earliest - Date.now();
@@ -229,7 +230,8 @@ function nextDelayAuto() {
 }
 
 async function pollOnce(once) {
-  const snapshot = { ...config, startggApiKey: config.startggApiKey || strOrNull(process.env.STARTGG_API_KEY) };
+  const envKey = profile.allowEnvKey ? strOrNull(process.env.STARTGG_API_KEY) : null;
+  const snapshot = { ...config, startggApiKey: config.startggApiKey || envKey };
   const token = generation;
   const work = new AbortController();
   active = work;
@@ -418,7 +420,15 @@ function connectSb() {
     let m;
     try { m = JSON.parse(raw.toString()); } catch { return; }
     if (m?.request === 'Hello') {
-      if (subscription || m.info?.name !== profile.instanceName) {
+      const name = m.info?.name;
+      if (subscription || name !== profile.instanceName) {
+        // An enabled application-start action will launch this profile again.
+        // Don't abandon a manual refresh or a result waiting for its owner.
+        if (profile.exitOnMismatch && !subscription && typeof name === 'string' && name.trim() &&
+            !active && pending !== 'once' && !delivery.awaitingResult) {
+          rejectPeer('Different Streamer.bot instance. Releasing the profile guard.');
+          return void shutdown();
+        }
         return rejectPeer('Streamer.bot instance mismatch. Check octet-profile.json.');
       }
       // Subscribe only after the expected local instance has introduced itself.
@@ -435,6 +445,7 @@ function connectSb() {
       delivery.connected();
       if (canResume && config.autoStart && config.tournamentUrl) startPolling();
       canResume = false;
+      flushFetch();
       pushStatus();
       return;
     }
@@ -625,6 +636,18 @@ function fatal(reason) {
   process.exit(1);
 }
 
+async function shutdown() {
+  if (closing) return;
+  closing = true;
+  log('Shutting down');
+  clearTimeout(sbReconnectTimer);
+  invalidatePoll();
+  delivery.disconnected();
+  sbWs?.terminate();
+  await storage.drain();
+  process.exit(0);
+}
+
 async function main() {
   log('Octet sidecar starting');
   try { profile = await readProfile(CONFIG_PATH, process.env); }
@@ -639,17 +662,6 @@ async function main() {
   }
   config = await storage.load();
   connectSb();
-  const shutdown = async () => {
-    if (closing) return;
-    closing = true;
-    log('Shutting down');
-    clearTimeout(sbReconnectTimer);
-    invalidatePoll();
-    delivery.disconnected();
-    sbWs?.terminate();
-    await storage.drain();
-    process.exit(0);
-  };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 }

@@ -57,8 +57,8 @@ optional launcher. Repeat after a dependency update with the helper stopped.
 
 1. **Choose the bot.** Record the instance name, ports and the exact folder
    each mapping serves. Back up existing settings. Use separate copies and
-   private configuration for different profiles. Stop the previous helper
-   before changing bots on a shared endpoint. Pick unique, nonempty instance
+   private configuration for different profiles. Follow the profile switch
+   instructions below on a shared endpoint. Pick unique, nonempty instance
    names. Copy `octet-profile.example.json` to `octet-profile.json` beside
    `config.json`. Set `instanceName` to the exact name in Streamer.bot's
    WebSocket greeting, `sbPort` to its WebSocket port and `guardPort` to an
@@ -114,6 +114,31 @@ sidecar response, check the helper log and profile.
 
 ![control](docs/octet-control.png)
 
+### Switching profiles on a shared endpoint
+
+For each profile choose a separate folder, guard and launcher. Enable the
+**Application Started** trigger only for **Octet Sidecar Start** after an
+off-air test. Starting the helper and starting a recurring tournament poll
+are separate choices. A blank URL and `autoStart: false` keep the helper idle
+until you use the dock. Leave chat unbound unless separately configured.
+
+Two optional Booleans in `octet-profile.json` control handoff.
+
+- `allowEnvKey` defaults to true. Set it to false on a shared machine to
+  ignore inherited `STARTGG_API_KEY` values for that bot. A key in the
+  profile's private config still takes precedence.
+- `exitOnMismatch` defaults to false. Set it to true with automatic launch
+  on both bots. A different named bot on the same endpoint then releases
+  an idle helper. An in-flight poll, a pending manual refresh or an
+  unconfirmed result keeps the old helper available for its owner. The
+  guard prevents duplicate helpers. New fetches wait for the correct bot.
+
+Switch off air. Wait for delivery, stop polling if desired, close the dock,
+exit the first bot completely, then start the other bot. For manual launch,
+stop the old helper after delivery and launch the new one yourself. Open
+the matching pinned dock and refresh its scene. Verify the instance,
+selection, schedule and replay before switching to Program.
+
 ## Private settings and recovery
 
 Keep each bot's helper, files, log, launcher and keys in its own folder.
@@ -148,7 +173,10 @@ with distinct names because the name check cannot authenticate a peer.
 with `?format=`, or globally from the control page / `config.json`. A source
 override can show only the data already fetched. Select a format in the dock
 to fetch its data. The grid splits long pools into eight-row cards. Extra
-pages rotate every ten seconds and display their position.
+pages rotate every ten seconds and display their position. A bracket shows
+the top cut of the selected phase. It never stitches earlier phases into the
+final one. Deep qualifying rounds use more compact rows. More than four
+sets in one retained round continue on numbered pages.
 
 ## Providers
 

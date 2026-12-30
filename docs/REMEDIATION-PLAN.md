@@ -57,7 +57,7 @@ Use one **blocking** action queue per installation for `Octet Command` and `Octe
 
 ## Sprint plan
 
-**Sprint 9 update.** The action sources and Windows stand-in cover chat and raw-input restrictions, typed switches, quiet probes, replay errors and launcher setup. Installation, real queue behavior and trigger permissions are pending off-air operator approval. This sprint remains open.
+**Sprint 9 update.** The action sources and Windows stand-in cover chat and raw-input restrictions, typed switches, quiet probes, replay errors and launcher setup. The operator approved the layouts, separate installations with automatic helper launch and disabled chat, plus synthetic cases where live data is unavailable. Two past double-elimination events exposed a qualifying phase taller than the canvas and a final and reset sharing a round number. Compact rows, paging and explicit reset ordering now cover these cases. Complete the off-air checks below before closing the sprint.
 
 **Sprint 8 update.** The scene and dock share a loopback transport and validate replay before displaying it. Local tests cover edits, acknowledgements, disconnects, paging, recovery and local flag selectors. Production placement and adoption of any optional theme require a separate decision.
 
