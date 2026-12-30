@@ -4,7 +4,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const accept = window.octetUpdateOrder();
-  const issues = { action: '', probe: '', result: '', server: '' };
+  const issues = { action: '', push: '', probe: '', result: '', server: '' };
   let online = false;
   let latest = 0;
   let last = null;
@@ -27,13 +27,17 @@
     const hint = $(id + 'State');
     let confirmed = '';
     let dirty = false;
-    let pending = null;
+    // A lost receipt or connection leaves the outcome uncertain. Retain
+    // the submitted text until a status confirms it or the user edits again.
+    let submitted = null;
+    let pending = false;
     function display() {
-      hint.textContent = pending !== null ? 'Pending confirmation' : dirty ? 'Unsaved · Esc to revert' : '';
-      field.classList.toggle('edited', dirty || pending !== null);
+      hint.textContent = pending ? 'Pending confirmation' : dirty ? 'Unsaved · Esc to revert' : '';
+      field.classList.toggle('edited', dirty || pending);
     }
     field.oninput = () => {
-      pending = null;
+      submitted = null;
+      pending = false;
       dirty = true;
       display();
     };
@@ -41,13 +45,15 @@
       const value = field.value.trim();
       if (send(command, value)) {
         dirty = dirty || value !== confirmed;
-        pending = dirty ? value : null;
+        submitted = dirty ? value : null;
+        pending = dirty;
       }
       display();
     }
     field.onkeydown = event => {
       if (event.key === 'Escape') {
-        pending = null;
+        submitted = null;
+        pending = false;
         dirty = false;
         field.value = confirmed;
         display();
@@ -57,14 +63,19 @@
     return {
       confirm(value) {
         confirmed = value ?? '';
-        if (pending !== null && pending === confirmed) {
-          pending = null;
+        if (submitted !== null && submitted === confirmed) {
+          submitted = null;
+          pending = false;
           dirty = false;
         }
         if (!dirty) field.value = confirmed;
         display();
       },
-      reject() { pending = null; display(); },
+      interrupt(value) {
+        if (value !== undefined && value !== submitted) return;
+        pending = false;
+        display();
+      },
     };
   }
 
@@ -80,8 +91,8 @@
   }
 
   function reject(message, args = {}) {
-    if (!args.command || args.command === 'setUrl') url.reject();
-    if (!args.command || args.command === 'setPhase') phase.reject();
+    if (args.command === 'setUrl') url.interrupt(args.value);
+    if (args.command === 'setPhase') phase.interrupt(args.value);
     switches(last);
     issue('action', message);
   }
@@ -105,7 +116,9 @@
     pill.textContent = waiting ? 'WAITING' : s.polling ? 'POLLING' : 'STOPPED';
     const line = $('status');
     line.replaceChildren(pill);
-    if (waiting) {
+    if (s.continuingAt) {
+      line.append(' continuing at ' + new Date(s.continuingAt).toLocaleTimeString());
+    } else if (waiting) {
       line.append(' next poll ' + new Date(auto.waitingUntil).toLocaleTimeString());
       if (auto.startAt) line.append(' (starts ' + new Date(auto.startAt).toLocaleString() + ')');
     } else if (auto.stopped === 'completed') line.append(' event complete');
@@ -115,8 +128,8 @@
     if (s.lastPollAt) line.append(' · last poll ' + new Date(s.lastPollAt).toLocaleTimeString());
 
     if (s.commandError) {
-      url.reject();
-      phase.reject();
+      url.interrupt();
+      phase.interrupt();
     }
     if ('url' in s) url.confirm(s.url);
     if ('configuredPhase' in s) phase.confirm(s.configuredPhase);
@@ -129,13 +142,21 @@
     if (!window.octetValidUpdate(p)) return issue('result', 'Invalid result. Showing the last good view.');
     if (!accept(p)) return;
     issue('result', '');
+    issue('push', '');
     $('preview').replaceChildren('format ', bold(p.format || '—'), ' · ', p.tournament?.name || '(no tournament)',
       ' · ' + p.standings.length + ' placements', ' · ' + (p.sets?.length || 0) + ' sets');
     if (p.standings[0]) $('preview').append(' · leader ', bold(p.standings[0].name));
   }
 
   function incoming(d) {
-    if (d.type === 'octet:error') return reject('Action execution failed. ' + String(d.message || ''));
+    if (d.type === 'octet:error') {
+      if (d.message === 'Octet Push failed') return issue('push', d.message);
+      // Older command broadcasts carry no field identifier. Keep both
+      // submissions available for the next authoritative status.
+      url.interrupt();
+      phase.interrupt();
+      return reject('Action execution failed. ' + String(d.message || ''));
+    }
     if (d.type === 'octet:update') return preview(d);
     if (d.type !== 'octet:command') return;
     if (d.command === '__status') {
@@ -177,8 +198,8 @@
         missed = latest = 0;
         issue('probe', '');
         document.body.classList.remove('no-sidecar');
-        url.reject();
-        phase.reject();
+        url.interrupt();
+        phase.interrupt();
         switches(last);
       }
     },
@@ -193,6 +214,7 @@
       if (args.command === 'status' && probe) probe.queued = true;
     },
     failure(message, name, args) {
+      if (name === 'Octet Push') return issue('push', message);
       if (args.command === 'status') probe = null;
       reject(message, args);
     },

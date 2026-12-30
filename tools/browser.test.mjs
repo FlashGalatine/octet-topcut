@@ -114,7 +114,7 @@ export async function verifyControls({ browser, overlay, control, check }) {
   const dock = await browser.newPage({ viewport: { width: 400, height: 920 } });
   await dock.addInitScript(installFake, { name: 'Alpha' });
   await dock.goto(control + '&instance=Alpha');
-  const result = await dock.evaluate(async () => {
+  const result = await dock.evaluate(async valid => {
     const $ = id => document.getElementById(id);
     const text = id => $(id)?.textContent || '';
     const flush = () => new Promise(r => setTimeout(r, 20));
@@ -155,6 +155,34 @@ export async function verifyControls({ browser, overlay, control, check }) {
     answers['clears, focused flags and blank phase reconcile'] = !$('url').value && !$('flags').checked &&
       !$('phase').value && window.sent.at(-1)?.args?.value === '';
     answers['reapplying an unchanged URL creates no unsaved edit'] = !text('urlState');
+    edit('second');
+    $('setUrl').click();
+    $('phase').value = 'Pools';
+    $('phase').dispatchEvent(new Event('input'));
+    $('setPhase').click();
+    await flush();
+    window.inject({ type: 'octet:error', message: 'Octet Push failed' });
+    answers['a Push failure does not reject either submitted setting'] =
+      /Push failed/i.test(text('err')) && /pending/i.test(text('urlState')) && /pending/i.test(text('phaseState'));
+    receive({ url: 'second', configuredPhase: 'Pools' });
+    window.inject(valid);
+    answers['fresh settings and a valid replay recover the Push failure'] =
+      !text('urlState') && !text('phaseState') && !/Push failed/i.test(text('err'));
+    receive({ url: null, configuredPhase: null, showFlags: false });
+    $('setUrl').click();
+    answers['a clear after recovery cannot resend the earlier tournament'] =
+      !$('url').value && !$('phase').value && window.sent.at(-1)?.args?.value === '';
+    edit('pending');
+    $('setUrl').click();
+    edit('new draft');
+    window.inject({ type: 'octet:error', message: 'Octet Push failed' });
+    receive({ url: 'pending' });
+    receive({ url: null, configuredPhase: null, showFlags: false, continuingAt: '2030-01-05T01:00:00Z' });
+    answers['later edits survive recovery and a clear'] = $('url').value === 'new draft' && /unsaved/i.test(text('urlState'));
+    answers['the dock explains a pending continuation even for a one-shot'] = /continu/i.test(text('status'));
+    $('url').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    answers['Escape restores the latest clear after interruption'] = !$('url').value && !text('urlState');
+    window.inject(valid);
     window.nextReply = 'missing';
     $('flags').click();
     await flush();
@@ -170,19 +198,32 @@ export async function verifyControls({ browser, overlay, control, check }) {
     window.inject({ type: 'octet:error', message: 'Execution failed' });
     answers['queued action error is visible'] = /execution failed/i.test(text('err'));
     answers['dock fits a narrow view'] = document.documentElement.scrollWidth <= innerWidth;
+    edit('fresh');
+    $('setUrl').click();
+    $('phase').value = 'Finals';
+    $('phase').dispatchEvent(new Event('input'));
+    $('setPhase').click();
+    await flush();
     window.sockets.at(-1).close();
     const before = window.sent.length;
     $('start').click();
     answers['offline click is explained without sending'] = /offline|disconnect/i.test(text('err') + text('connection')) &&
       window.sent.length === before && !document.body.classList.contains('no-sidecar');
     return answers;
-  });
+  }, topEight());
   for (const [label, ok] of Object.entries(result)) check(label, ok);
   await dock.waitForFunction(() => window.sockets.length > 1, null, { timeout: 6500 });
-  await dock.evaluate(() => window.statusReply({ url: 'fresh', showFlags: false }));
+  await dock.evaluate(() => window.statusReply({ url: 'fresh', configuredPhase: 'Finals', showFlags: false }));
   check('reconnecting dock resubscribes and requests replay', await dock.evaluate(() =>
     window.sent.filter(m => m.request === 'Subscribe').length === 2 &&
     window.sent.filter(m => m.action?.name === 'Octet Push').length === 2 && document.querySelector('#url').value === 'fresh'));
+  check('a reconnect can confirm pending URL and phase changes before a later clear', await dock.evaluate(() => {
+    const $ = id => document.getElementById(id);
+    if ($('urlState').textContent || $('phaseState').textContent || $('phase').value !== 'Finals') return false;
+    window.statusReply({ url: null, configuredPhase: null });
+    $('setUrl').click();
+    return !$('url').value && !$('phase').value && window.sent.at(-1)?.args?.value === '';
+  }));
   await dock.close();
 }
 
@@ -216,6 +257,15 @@ export async function verifyLayouts({ page, dock, push, check }) {
   check('null set leaves the title, stage and replay unchanged', await page.locator('#octet').innerHTML() === original &&
     (await page.evaluate(() => window.__octetLast.tournament.name)) === data.tournament.name);
   check('dock warns about an invalid result', /invalid/i.test(await dock.locator('#err').textContent()));
+  const broken = { ...data.sets[0], round: 0 };
+  const unusedReset = { roundText: 'Grand Final Reset', round: 0, state: 'upcoming' };
+  for (const [label, sets] of [['missing round', [broken]], ['mixed rounds', [data.sets[0], broken]],
+    ['unused reset only', [unusedReset]]]) {
+    await push({ ...data, tournament: { name: 'Broken', state: 'completed' }, sets, generatedAt: '2030-01-03T05:00:00Z' });
+    await page.waitForTimeout(100);
+    check(label + ' cannot replace the picture or preview', await page.locator('#octet').innerHTML() === original &&
+      !(await dock.locator('#preview').textContent()).includes('Broken'));
+  }
   await push({ ...data, tournament: { name: 'Recovered' }, generatedAt: '2030-01-03T02:00:00Z' });
   await page.waitForTimeout(120);
   check('bad future timestamp cannot suppress recovery', await page.locator('#tourney').textContent() === 'Recovered' &&
@@ -373,7 +423,7 @@ export async function verifySession({ browser, overlay, control, check }) {
         !await dock.isChecked('#flags') && !await dock.isChecked('#autosched') && !saved.autoSchedule && !saved.showFlags);
       await dock.fill('#url', 'invalid');
       await dock.click('#setUrl');
-      await wait(() => document.querySelector('#err').textContent.includes('tournament URL'));
+      await wait(() => document.querySelector('#err').textContent.includes('Enter a start.gg tournament or event URL'));
       check('rejected URL stays editable', await dock.inputValue('#url') === 'invalid' &&
         (await dock.locator('#urlState').textContent()).includes('Unsaved'));
       await dock.press('#url', 'Escape');

@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
+import { listSupportedPlatforms } from '../platforms/index.js';
+import { provider } from './provider.mjs';
 import { session } from './session.mjs';
 
 const fixture = 'stub:platforms/fixtures/stub-result.json';
@@ -73,4 +75,35 @@ test('clearing an active URL disarms polling and a manual refresh reports no sel
     assert.match((await send('pollNow')).lastError, /no tournament URL/i);
     assert.equal((await send('status')).polling, false);
   }, allow);
+});
+
+test('placeholder URLs leave a stopped or polling event, its timer and replay intact', async () => {
+  const url = 'https://www.start.gg/tournament/test/event/cup';
+  const api = await provider(() => ({ data: { event: {
+    id: 11, name: 'Current', state: 2, phases: [], standings: { nodes: [] },
+  } } }));
+  try {
+    await session(async ({ wire, send, settings }) => {
+      const active = await send('start', undefined, s => s.lastPollAt && s.polling);
+      const result = await wire.next(0, d => d.type === 'octet:update' && d.tournament?.name === 'Current');
+      for (const running of [true, false]) {
+        if (!running) await send('stop', undefined, s => !s.polling);
+        for (const invalid of ['https://round.one/tournament/cup', 'https://tourneybot.gg/tourneys/123']) {
+          const at = wire.mark();
+          const state = await send('setUrl', invalid);
+          assert.equal(state.url, url);
+          assert.match(state.lastError, /start\.gg/i);
+          assert.equal(state.polling, running);
+          if (running) assert.equal(state.nextPollAt, active.nextPollAt);
+          assert.equal((await settings()).tournamentUrl, url);
+          assert.ok(!wire.events.slice(at).some(d => d.type === 'octet:update'));
+          const replay = wire.mark();
+          wire.action('Octet Push');
+          assert.deepEqual(await wire.next(replay, d => d.type === 'octet:update'), result);
+        }
+      }
+      assert.equal(api.calls.length, 1);
+    }, { api, config: { tournamentUrl: url, format: 'list' } });
+    assert.deepEqual(listSupportedPlatforms().map(p => p.name), ['startgg']);
+  } finally { await api.close(); }
 });
