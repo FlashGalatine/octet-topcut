@@ -277,7 +277,9 @@ function validateUrl(url) {
     fixtureFile(url);
   } else {
     const source = detectPlatform(url);
-    if (!source || !source.parseId(url)) throw new Error('Enter a supported tournament URL');
+    if (!source?.implemented || !source.parseId(url)) {
+      throw new Error('Enter a start.gg tournament or event URL');
+    }
   }
 }
 
@@ -291,7 +293,7 @@ async function fetchCurrent() {
     catch { throw new Error('Could not load a valid JSON fixture'); }
   }
   const platform = detectPlatform(url);
-  if (!platform) throw new Error('Unsupported tournament URL');
+  if (!platform?.implemented) throw new Error('Unsupported tournament URL. Choose a start.gg event.');
   platformName = platform.name;
   const id = platform.parseId(url);
   if (!id) throw new Error(`${platform.displayName}: could not parse a tournament id from that URL`);
