@@ -91,6 +91,10 @@ export function render(stage, model) {
       && s.state === 'upcoming' && !s.winner && s.p1?.score == null && s.p2?.score == null);
   }).sort((a, b) => a.round - b.round);
 
+  if (!winners.length && !losers.length && !grandFinal.length) {
+    throw new Error('No displayable bracket match');
+  }
+
   // A full double-elimination cut has 2, 2, 1 and 1 matches on the losers side.
   const singleElim = losers.length === 0 && model.bracketType !== 'DOUBLE_ELIMINATION';
   const winnerRounds = singleElim && !grandFinal.length ? 3 : 2;
