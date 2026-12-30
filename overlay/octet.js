@@ -1,75 +1,64 @@
-// octet.js — the scene bootstrap. Listens for the panel-core CustomEvents,
-// updates the shared header, and delegates the body to the format renderer
-// chosen by the payload's `format` (or a ?format= URL override). Kept tiny: all
-// structure lives in the format modules, all skin in octet.css.
-
+// Build the header and stage together. Keep the current picture on an invalid
+// update, including its page position. Diagnostics belong in the control dock.
 import { FORMATS, pickFormat } from './formats/index.js';
 
-const q = (() => { try { return new URLSearchParams(location.search); } catch { return new URLSearchParams(''); } })();
-const FORMAT_OVERRIDE = (() => {
-  const f = String(q.get('format') || '').toLowerCase();
-  return (f === 'bracket' || f === 'grid' || f === 'list') ? f : null;
-})();
+const override = new URLSearchParams(location.search).get('format')?.toLowerCase();
+const selected = ['bracket', 'list', 'grid'].includes(override) ? override : null;
+let timer = null;
+let current = 0;
+let pageKey = null;
 
-const $ = (id) => document.getElementById(id);
-const clear = (node) => { while (node && node.firstChild) node.removeChild(node.firstChild); };
-
-function emptyEl(cls, msg) {
-  const d = document.createElement('div');
-  d.className = cls;
-  d.textContent = msg;
-  return d;
+function showPage(root, index) {
+  const pages = root.querySelectorAll('.oc-grid-page');
+  current = pages.length ? index % pages.length : 0;
+  pages.forEach((page, i) => { page.hidden = i !== current; });
+  const count = root.querySelector('.oc-page-count');
+  if (count) count.textContent = 'Page ' + (current + 1) + ' / ' + pages.length;
 }
 
-function renderHeader(model) {
-  const tourney = $('tourney');
-  const phase = $('phase');
-  const state = $('state');
-  if (tourney) tourney.textContent = (model.tournament && model.tournament.name) || '';
-  if (phase) phase.textContent = model.phaseName || '';
-  if (state) {
-    const st = model.tournament && model.tournament.state;
-    state.className = 'state-tag';
-    if (st === 'in_progress') { state.textContent = 'LIVE'; state.classList.add('is-live'); state.hidden = false; }
-    else if (st === 'completed') { state.textContent = 'FINAL'; state.classList.add('is-final'); state.hidden = false; }
-    else { state.textContent = ''; state.hidden = true; }
-  }
-}
-
-function renderUpdate(model) {
-  if (!model || typeof model !== 'object') return;
-  renderHeader(model);
-  const stage = $('stage');
-  if (!stage) return;
-
-  let fmt = pickFormat(model, FORMAT_OVERRIDE);
-  // A bracket phase with no set data yet (pools stage / upcoming) reads better
-  // as the standings list until the top-cut bracket has matches.
-  if (fmt === 'bracket' && !(Array.isArray(model.sets) && model.sets.length)) fmt = 'list';
-
-  const render = FORMATS[fmt] || FORMATS.list;
-  clear(stage);
-  stage.className = 'stage fmt-' + fmt;
-  document.body.setAttribute('data-format', fmt);
+function render(model) {
+  if (!window.octetValidUpdate(model)) return false;
   try {
-    render(stage, model);
-  } catch (err) {
-    clear(stage);
-    stage.appendChild(emptyEl('oc-empty oc-error', 'render error: ' + (err && err.message)));
-  }
+    const previous = document.getElementById('octet');
+    const next = previous.cloneNode(false);
+    const header = previous.querySelector('.octet-head').cloneNode(true);
+    header.querySelector('#tourney').textContent = model.tournament?.name || '';
+    header.querySelector('#phase').textContent = model.phaseName || '';
+    const state = header.querySelector('#state');
+    const live = model.tournament?.state === 'in_progress';
+    const final = model.tournament?.state === 'completed';
+    state.textContent = live ? 'LIVE' : final ? 'FINAL' : '';
+    state.className = 'state-tag' + (live ? ' is-live' : final ? ' is-final' : '');
+    state.hidden = !live && !final;
+
+    let format = pickFormat(model, selected);
+    if (format === 'bracket' && !model.sets?.length) format = 'list';
+    const stage = previous.querySelector('#stage').cloneNode(false);
+    stage.className = 'stage fmt-' + format;
+    FORMATS[format](stage, model);
+    next.append(header, stage);
+
+    const key = JSON.stringify([model.selectedAt, model.tournament?.url || model.tournament?.name, model.phaseName, format]);
+    const paged = !!next.querySelector('.oc-page-count');
+    if (paged) showPage(next, key === pageKey ? current : 0);
+    previous.replaceWith(next);
+    document.body.dataset.format = format;
+
+    // A fresh score in the same pool must not restart the rotation.
+    if (!paged || key !== pageKey) {
+      clearInterval(timer);
+      timer = null;
+    }
+    if (paged && !timer) {
+      timer = setInterval(() => showPage(document.getElementById('octet'), current + 1), 10000);
+    }
+    if (!paged) current = 0;
+    pageKey = key;
+    return true;
+  } catch { return false; }
 }
 
-function renderError(detail) {
-  const stage = $('stage');
-  if (!stage) return;
-  clear(stage);
-  stage.className = 'stage fmt-error';
-  stage.appendChild(emptyEl('oc-empty oc-error', (detail && detail.message) || 'error'));
-}
-
-window.addEventListener('octet:update', (e) => renderUpdate(e.detail));
-window.addEventListener('octet:error', (e) => renderError(e.detail));
-
-// Late-attach safety: panel-core may have delivered the sync replay before this
-// module finished importing its format renderers.
-if (window.__octetLast) renderUpdate(window.__octetLast);
+window.addEventListener('octet:update', event => {
+  if (!render(event.detail)) event.preventDefault();
+});
+if (window.__octetLast) render(window.__octetLast);

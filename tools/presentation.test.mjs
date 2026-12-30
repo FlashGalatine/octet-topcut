@@ -9,7 +9,7 @@ export async function verifyPresentation({ check, page, dock, push }) {
     await dock.getByText('Literal test', { exact: false }).first().waitFor();
     check('status displays provider and format as text', await dock.locator('#status').evaluate((el, marker) =>
       !el.querySelector('em') && el.textContent.split(marker).length === 3, literal));
-    await push({ type: 'octet:update', generatedAt: '2026-07-22T20:18:00.000Z', format: literal, tournament: { name: 'Preview test' }, standings: [{ name: literal }] });
+    await push({ type: 'octet:update', generatedAt: '2026-07-22T20:18:00.000Z', format: literal, tournament: { name: 'Preview test' }, standings: [{ name: literal, placement: 1 }] });
     await dock.locator('#preview').filter({ hasText: 'Preview test' }).waitFor();
     check('preview displays format and leader as text', await dock.locator('#preview').evaluate((el, marker) =>
       !el.querySelector('em') && el.textContent.split(marker).length === 3, literal));
@@ -47,6 +47,7 @@ export async function verifyPresentation({ check, page, dock, push }) {
   check('four losers columns and two winners columns fit without collisions', result.inside && result.losers === 4 && result.winners === 2);
   const reset = await draw(topEight({ reset: true }));
   check('played reset fits and second slot wins', reset.finals === 2 && reset.last === 'Aster' && reset.inside && reset.sets === 11);
+  check('a played reset has a separate label', await page.locator('.oc-reset-label').textContent({ timeout: 1200 }) === 'Reset');
   const placeholder = { id: 'unplayed', round: 4, roundText: 'Grand Final Reset', state: 'upcoming', p1: null, p2: null };
   const unused = await draw({ ...basic, sets: [...basic.sets, placeholder] });
   check('completed cut omits unplayed reset', unused.finals === 1 && unused.sets === 10);

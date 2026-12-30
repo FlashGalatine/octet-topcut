@@ -22,6 +22,18 @@ export function flagText(flag, showFlags) {
   return (showFlags && flag) ? String(flag) : '';
 }
 
+// A theme can map an ISO regional-indicator pair to a local flag without
+// adding a network dependency. Hidden and missing flags expose no country.
+export function flagEl(tag, flag, showFlags) {
+  const text = flagText(flag, showFlags);
+  const node = el(tag, 'oc-flag', text);
+  const codes = [...text].map(char => char.codePointAt(0) - 0x1f1e6);
+  if (codes.length === 2 && codes.every(code => code >= 0 && code < 26)) {
+    node.dataset.country = codes.map(code => String.fromCharCode(97 + code)).join('');
+  }
+  return node;
+}
+
 // FGC names carry a sponsor prefix: "FLY | Punk" → { sponsor:"FLY", tag:"Punk" }.
 // Doubled/empty separators collapse; a bare name has no sponsor; blank → "TBD".
 export function splitName(name) {

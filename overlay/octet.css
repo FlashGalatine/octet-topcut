@@ -27,7 +27,7 @@
   --octet-panel-bg: rgba(15, 19, 28, 0.82);
   --octet-row-bg: rgba(31, 39, 54, 0.62);
   --octet-fg: #eef2f8;
-  --octet-muted: #8b95a9;
+  --octet-muted: #b6c1d2;
   --octet-edge: rgba(255, 255, 255, 0.09);
   --octet-radius: 12px;
   --octet-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
@@ -79,8 +79,11 @@ html, body {
   align-items: flex-end;
   justify-content: space-between;
   gap: 24px;
-  padding-bottom: 12px;
-  border-bottom: 2px solid var(--octet-edge);
+  padding: 14px 24px;
+  border-left: 6px solid var(--octet-winner-bar);
+  background: var(--octet-panel-bg);
+  border-radius: var(--octet-radius);
+  box-shadow: var(--octet-shadow);
 }
 .octet-titles { min-width: 0; }
 .tourney {
@@ -95,6 +98,9 @@ html, body {
   text-overflow: ellipsis;
 }
 .phase {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   margin-top: 4px;
   font-size: var(--octet-phase-size);
   font-weight: 600;
@@ -187,35 +193,60 @@ html, body {
 .fmt-list .oc-place-3 .oc-place { color: var(--octet-bronze); }
 
 /* ── grid format (round robin / pools) ──────────────────────────────────── */
-.fmt-grid .oc-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 20px;
-  align-items: flex-start;
+.fmt-grid .oc-grid { width: 100%; }
+.oc-grid-page {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+  width: min(100%, calc(var(--columns) * 552px));
 }
-.fmt-grid .oc-pool {
+.oc-grid-page[hidden] { display: none; }
+.oc-page-count {
+  margin: 12px auto 0;
+  padding: 6px 16px;
+  width: max-content;
+  border-radius: var(--octet-radius);
+  background: var(--octet-panel-bg);
+  color: var(--octet-fg);
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.oc-pool {
+  min-width: 0;
+  padding: 12px 14px 8px;
   background: var(--octet-panel-bg);
   border: 1px solid var(--octet-edge);
   border-radius: var(--octet-radius);
   box-shadow: var(--octet-shadow);
-  padding: 14px 16px 8px;
-  min-width: 360px;
 }
-.fmt-grid .oc-pool-label {
-  font-size: var(--octet-label-size);
+.oc-pool-label {
+  font-size: max(16px, var(--octet-label-size));
+  line-height: 22px;
   font-weight: 800;
   letter-spacing: 2px;
   text-transform: uppercase;
-  color: var(--octet-accent);
-  margin-bottom: 10px;
+  color: var(--octet-gold);
+  margin: 0 4px 6px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
-.fmt-grid .oc-pool-table { width: 100%; border-collapse: collapse; font-size: 21px; }
-.fmt-grid .oc-pool-table td { padding: 9px 8px; border-top: 1px solid var(--octet-edge); }
-.fmt-grid .oc-pool-table tr:first-child td { border-top: none; }
-.fmt-grid .oc-place { font-weight: 800; color: var(--octet-muted); width: 1.6em; text-align: center; font-variant-numeric: tabular-nums; }
-.fmt-grid .oc-flag { width: 1.6em; }
-.fmt-grid .oc-name-cell { width: 100%; }
-.fmt-grid .oc-record { font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--octet-fg); }
+.oc-range { float: right; color: var(--octet-muted); letter-spacing: 1px; }
+.oc-wait { font-size: 20px; margin: 10px 4px; }
+.oc-pool-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 22px;
+  line-height: 26px;
+}
+.oc-pool-table td { padding: 6px 4px; border-top: 1px solid var(--octet-edge); }
+.oc-pool-table tr:first-child td { border-top: none; }
+.fmt-grid .oc-place { font-weight: 800; color: var(--octet-muted); width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+.fmt-grid .oc-flag { width: 50px; }
+.fmt-grid .oc-record { width: 94px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fmt-grid .oc-place-1 .oc-place { color: var(--octet-gold); }
 .fmt-grid .oc-place-2 .oc-place { color: var(--octet-silver); }
 .fmt-grid .oc-place-3 .oc-place { color: var(--octet-bronze); }
@@ -224,6 +255,10 @@ html, body {
 /* Center the whole bracket in the stage (override the shared left align). */
 .fmt-bracket { width: 100%; justify-content: center; }
 .oc-bracket {
+  background: var(--octet-panel-bg);
+  padding: 22px 26px 26px;
+  border-radius: var(--octet-radius);
+  box-shadow: var(--octet-shadow);
   display: grid;
   /* Both columns size to content so the Grand Final hugs the tree instead of
      being pushed to the far edge; `width:auto` lets the grid center as a block. */
@@ -245,16 +280,28 @@ html, body {
   color: var(--octet-muted);
   margin-bottom: 10px;
 }
-.oc-grandfinal .oc-side-label { color: var(--octet-accent); }
+.oc-grandfinal .oc-side-label { color: var(--octet-gold); }
 .oc-cols { display: flex; gap: 28px; align-items: stretch; }
 .oc-col { display: flex; flex-direction: column; min-width: var(--octet-set-w); }
 .oc-round-label {
-  font-size: 12px;
+  width: var(--octet-set-w);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 14px;
   font-weight: 700;
   letter-spacing: 1.5px;
   text-transform: uppercase;
   color: var(--octet-muted);
   margin-bottom: 8px;
+}
+.oc-reset-label {
+  color: var(--octet-gold);
+  font-size: var(--octet-label-size);
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  margin-bottom: -6px;
 }
 .oc-col-sets {
   display: flex;
@@ -295,12 +342,9 @@ html, body {
   background: linear-gradient(90deg, rgba(245, 196, 81, 0.14), transparent 60%);
 }
 .oc-slot.oc-winner .oc-tag { color: var(--octet-fg); }
-.oc-slot.oc-winner .oc-score { color: var(--octet-accent); }
+.oc-slot.oc-winner .oc-score { color: var(--octet-winning-score, var(--octet-accent)); }
 .oc-slot.oc-tbd .oc-tag { color: var(--octet-muted); font-weight: 600; font-style: italic; }
 
 .oc-set.oc-state-in_progress { border-color: var(--octet-live); box-shadow: 0 0 0 1px var(--octet-live), var(--octet-shadow); }
 .oc-set.oc-state-in_progress .oc-score { color: var(--octet-live); }
 .oc-set.oc-state-upcoming { opacity: 0.72; }
-
-/* ── offline (SB disconnected) ──────────────────────────────────────────── */
-body.offline .octet { opacity: 0.55; filter: grayscale(0.4); transition: opacity 0.3s; }

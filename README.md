@@ -22,8 +22,8 @@ for bracket coverage, chat permissions and the off-air installation checklist.
 | Piece | What it is |
 |---|---|
 | `overlay/octet.html` + `formats/` | the scene (OBS Browser Source), one renderer per format |
-| `octet-shared/panel-core.js` | the SB WebSocket transport (raw WS, no CDN — works offline in OBS CEF) |
-| `octet-shared/control.html` | operator page: set URL, start/stop, format, flags |
+| `octet-shared/transport.js` + `panel-core.js` | the shared WebSocket client and scene relay (raw WS, no CDN — works offline in OBS CEF) |
+| `octet-shared/control.html` + `control.js` | operator controls for the event URL, polling, format and flags |
 | `octet-sidecar.mjs` + `octet-delivery.mjs` + `octet-state.mjs` | the Node poller — fetches start.gg, pushes `octet:update` |
 | `platforms/` | data providers (`startgg` + stubs); [add one](docs/THEMING.md#3-add-a-provider) |
 | `actions/*.cs` | the three Streamer.bot C# actions |
@@ -95,8 +95,19 @@ optional launcher. Repeat after a dependency update with the helper stopped.
 
 | Page | Example URL |
 | --- | --- |
-| OBS scene | `http://127.0.0.1:7474/octet-overlay/octet.html?sbport=8080` |
-| Control dock | `http://127.0.0.1:7474/octet-shared/control.html?sbport=8080` |
+| OBS scene | `http://127.0.0.1:7474/octet-overlay/octet.html?sbport=8080&instance=My%20Bot` |
+| Control dock | `http://127.0.0.1:7474/octet-shared/control.html?sbport=8080&instance=My%20Bot` |
+
+Replace `My%20Bot` with the exact URL-encoded instance name on both pages.
+A missing `sbport` uses 8080. A supplied port must contain decimal digits and
+be in the range 1–65535. Malformed or conflicting options prevent a connection.
+Legacy links without `instance` remember the first greeting until page reload.
+
+The dock keeps unsaved URL and phase edits across reconnects. Press **Enter**
+or use the adjacent button to submit. Press **Escape** to restore the last
+confirmed value. A queue receipt alone cannot confirm success. If the dock
+reports a missing action, check its name and compilation. If it reports no
+sidecar response, check the helper log and profile.
 
 ![control](docs/octet-control.png)
 
@@ -131,7 +142,10 @@ with distinct names because the name check cannot authenticate a peer.
 | `list` | ranked standings 1–8 (ties preserved) | anything else, or before the bracket starts |
 
 `format:"auto"` (default) reads the final phase's bracket type. Override per-source
-with `?format=`, or globally from the control page / `config.json`.
+with `?format=`, or globally from the control page / `config.json`. A source
+override can show only the data already fetched. Select a format in the dock
+to fetch its data. The grid splits long pools into eight-row cards. Extra
+pages rotate every ten seconds and display their position.
 
 ## Providers
 

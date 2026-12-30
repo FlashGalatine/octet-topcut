@@ -6,6 +6,7 @@
 //   npm ci   (once)
 //   npm run verify:render
 
+import { verifyControls, verifyLayouts, verifySession } from './tools/browser.test.mjs';
 import { verifyPresentation } from './tools/presentation.test.mjs';
 import { startMock, stopChild, assertAlive } from './tools/test-kit.mjs';
 import { tmpdir } from 'node:os';
@@ -118,8 +119,12 @@ async function main() {
     await cpage.screenshot({ path: join(output, 'control-render.png') });
 
     await verifyPresentation({ check, page, dock: cpage, push });
+    await verifyLayouts({ check, page, dock: cpage, push });
     await page.close(); await cpage.close();
+    await verifyControls({ browser, overlay: OVERLAY, control: CONTROL, check });
     assertAlive();
+    await stopChild(mock);
+    await verifySession({ browser, overlay: OVERLAY, control: CONTROL, check });
   } catch (err) {
     fail++; console.log(`  ✘ unexpected error — ${err && err.stack ? err.stack : err}`);
   } finally {
